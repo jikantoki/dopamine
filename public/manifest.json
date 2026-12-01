@@ -1,6 +1,6 @@
 {
-  "short_name": "Nuxt4CapTemplate",
-  "name": "Nuxt4-Capacitor-Template-2026",
+  "short_name": "Dopamine",
+  "name": "Dopamine",
   "display": "standalone",
   "display_override": [
     "standalone"
@@ -8,88 +8,96 @@
   "lang": "ja-JP",
   "start_url": "/",
   "id": "/",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#0d0b12",
+  "theme_color": "#0d0b12",
   "categories": [
-    "utilities",
-    "productivity"
+    "music",
+    "entertainment"
   ],
   "icons": [
     {
-      "src": "../icons/icon-48.webp",
-      "type": "image/png",
+      "src": "/icons/icon-48.webp",
+      "type": "image/webp",
       "sizes": "48x48",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "../icons/icon-72.webp",
-      "type": "image/png",
+      "src": "/icons/icon-72.webp",
+      "type": "image/webp",
       "sizes": "72x72",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "../icons/icon-96.webp",
-      "type": "image/png",
+      "src": "/icons/icon-96.webp",
+      "type": "image/webp",
       "sizes": "96x96",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "../icons/icon-128.webp",
-      "type": "image/png",
+      "src": "/icons/icon-128.webp",
+      "type": "image/webp",
       "sizes": "128x128",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "../icons/icon-192.webp",
-      "type": "image/png",
+      "src": "/icons/icon-192.webp",
+      "type": "image/webp",
       "sizes": "192x192",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "../icons/icon-256.webp",
-      "type": "image/png",
+      "src": "/icons/icon-256.webp",
+      "type": "image/webp",
       "sizes": "256x256",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "../icons/icon-512.webp",
+      "src": "/icons/icon-512.webp",
+      "type": "image/webp",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "/img/icon512.png",
       "type": "image/png",
       "sizes": "512x512",
-      "purpose": "any maskable"
-    }
-  ],
-  "screenshots": [
-    {
-      "src": "img/icon512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    },
-    {
-      "src": "img/thumbnail.jpg",
-      "sizes": "4096x2304",
-      "type": "image/jpeg",
-      "form_factor": "wide"
-    },
-    {
-      "src": "img/thumbnail.jpg",
-      "sizes": "4096x2304",
-      "type": "image/jpeg",
-      "form_factor": "narrow"
+      "purpose": "any"
     }
   ],
   "shortcuts": [
     {
-      "name": "ホーム",
-      "description": "トップページを開きます",
+      "name": "ライブラリ",
       "url": "/",
       "icons": [
         {
-          "src": "img/icon96.png",
+          "src": "/img/icon96.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Subsonic",
+      "url": "/subsonic",
+      "icons": [
+        {
+          "src": "/img/icon96.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "検索",
+      "url": "/search",
+      "icons": [
+        {
+          "src": "/img/icon96.png",
           "sizes": "96x96",
           "type": "image/png"
         }
       ]
     }
   ],
-  "description": "Nuxt 4 + Capacitor + PWA + Vuetify + PHP Template (2026)"
+  "description": "Subsonic とローカルファイルに対応したオーディオプレイヤー"
 }

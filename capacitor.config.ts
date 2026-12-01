@@ -1,16 +1,14 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
-  appId: 'com.example.nuxt4capacitortemplate2026',
-  appName: 'Nuxt4-Capacitor-Template-2026',
+  appId: 'xyz.enoki.dopamine',
+  appName: 'Dopamine',
   webDir: 'dist',
   plugins: {
     StatusBar: {
       overlaysWebView: false,
     },
-    PushNotifications: {
-      presentationOptions: ['badge', 'sound', 'alert'],
-    },
+    // Subsonic API の通信をネイティブ経由にして CORS の影響を受けないようにする
     CapacitorHttp: {
       enabled: true,
     },
@@ -19,7 +17,8 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
   },
   android: {
-    // useLegacyBridge: true,
+    // http:// の Subsonic サーバー（LAN 内の Navidrome など）から音声・画像を読み込めるようにする
+    allowMixedContent: true,
   },
 }
 

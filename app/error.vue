@@ -162,7 +162,7 @@ const displayTitle = computed(() => {
 
 const displaySubtitle = computed(() => {
   if (is404.value) {
-    return 'エノキ電気の量子探査レーダーが指定の座標をスキャンしましたが、応答信号が検出されませんでした。'
+    return 'Dopamine の量子探査レーダーが指定の座標をスキャンしましたが、応答信号が検出されませんでした。'
   }
   return 'システム内部で予期せぬ量子エラーが発生しました。コアプロセッサが自動保護モードに移行しています。'
 })
@@ -176,11 +176,11 @@ const currentPath = computed(() => {
 
 // ページメタデータ
 useHead({
-  title: `${displayStatusCode.value} - ${displayTitle.value} | エノキ電気`,
+  title: `${displayStatusCode.value} - ${displayTitle.value} | Dopamine`,
   meta: [
     {
       name: 'description',
-      content: 'エノキ電気公式ホームページ - 404 Not Found',
+      content: 'Dopamine - 404 Not Found',
     },
   ],
 })
@@ -188,34 +188,34 @@ useHead({
 // クイックワープリンク一覧
 const quickLinks = [
   {
-    title: 'ソフトウェア一覧',
-    description: 'Webツール・ゲーム・実験的アプリ',
-    path: '/apps',
-    icon: 'mdi-apps',
+    title: 'ライブラリ',
+    description: '取り込んだ曲をフォルダごとに',
+    path: '/',
+    icon: 'mdi-music-box-multiple',
+    color: '#ff3d8b',
+    bg: 'rgba(255, 61, 139, 0.15)',
+  },
+  {
+    title: 'Subsonic',
+    description: 'サーバーの音楽をストリーミング',
+    path: '/subsonic',
+    icon: 'mdi-server-network',
+    color: '#9d7bff',
+    bg: 'rgba(157, 123, 255, 0.15)',
+  },
+  {
+    title: '検索',
+    description: 'タイトル・アーティスト・アルバム',
+    path: '/search',
+    icon: 'mdi-magnify',
     color: '#38bdf8',
     bg: 'rgba(56, 189, 248, 0.15)',
   },
   {
-    title: '音楽ライブラリ',
-    description: 'オリジナル楽曲・アルバム・試聴',
-    path: '/music',
-    icon: 'mdi-music',
-    color: '#a855f7',
-    bg: 'rgba(168, 85, 247, 0.15)',
-  },
-  {
-    title: 'プロフィール & 実績',
-    description: 'ときえのき（エノキ電気）の紹介',
-    path: '/profile',
-    icon: 'mdi-account',
-    color: '#f43f5e',
-    bg: 'rgba(244, 63, 94, 0.15)',
-  },
-  {
-    title: 'スポンサー',
-    description: 'ご支援いただいている方々のご紹介',
-    path: '/sponsors',
-    icon: 'mdi-handshake-outline',
+    title: '設定',
+    description: 'サーバー・再生速度・外観',
+    path: '/settings',
+    icon: 'mdi-cog-outline',
     color: '#10b981',
     bg: 'rgba(16, 185, 129, 0.15)',
   },
@@ -347,7 +347,7 @@ const scanResponses = [
   '時空座標を再計算中... 対象オブジェクトは事象の地平面を超えました。',
   '並行宇宙 (Timeline-Beta) を検索中... 該当データは消失しています。',
   '量子ノイズ 99.8% を検出。物理リンクは完全に切断されています。',
-  '救難ビーコン応答: "エノキ電気ホームベースへの帰還を推奨"',
+  '救難ビーコン応答: "Dopamine ホームベースへの帰還を推奨"',
 ]
 
 const triggerReScan = () => {

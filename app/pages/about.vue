@@ -1,125 +1,140 @@
 <template lang="pug">
-v-card.about-page-root(
-  style="width: 100%; height: 100%;"
-  :class="settings.hidden.isAndroid15OrHigher ? 'top-android-15-or-higher' : ''"
-)
-  //- トップバー
-  v-card-actions.about-page-header
-    v-btn(
-      icon="mdi-arrow-left"
-      variant="text"
-      @click="handleBack"
-    )
-    p.header-title About (テンプレート情報)
-    v-spacer
-    v-btn(
-      icon="mdi-share-variant"
-      variant="text"
-      @click="sharePage"
-    )
+.page
+  PageHeader(title="Dopamine について" back fallback="/settings")
+  .page-body
+    .about
+      .brand
+        img.logo(src="/icon.png" alt="Dopamine")
+        p.name Dopamine
+        p.version(@click="tapVersion") Version {{ version }}
+        p.tagline Subsonic とローカルファイルに対応したオーディオプレイヤー
 
-  //- メインスクロールエリア
-  v-card-text.about-page-content
-    AboutView(initialTab="features")
+      p.section-title できること
+      ul.features
+        li
+          v-icon mdi-server-network
+          span Subsonic API 互換サーバー（Navidrome など）のストリーミング再生。アルバム・アーティスト・フォルダ・ランダムで閲覧
+        li
+          v-icon mdi-folder-music-outline
+          span 端末の音楽ファイルを取り込んでフォルダごとに整理（Web 版はフォルダ構成ごと取り込み可）
+        li
+          v-icon mdi-magnify
+          span ファイル名・タイトル・アーティスト名・アルバム名で横断検索（ID3 などのタグに対応）
+        li
+          v-icon mdi-speedometer
+          span 再生速度を 0.5〜4.0 倍の範囲で 0.05 刻みに変更（ピッチ補正つき）
+        li
+          v-icon mdi-cellphone-play
+          span Android では通知・ロック画面から操作でき、バックグラウンドでも再生が続きます
+
+      p.section-title 動作環境
+      p.text-body-2.px-2 {{ platformLabel }}
+
+      p.copyright © {{ new Date().getFullYear() }} enoki
 </template>
 
-<script lang="ts">
-import { Share } from '@capacitor/share'
-import { Toast } from '@capacitor/toast'
-import AboutView from '@/components/about/AboutView.vue'
+<script setup lang="ts">
+import { Capacitor } from '@capacitor/core'
 import { useSettingsStore } from '@/stores/settings'
-import Setup from '@/js/setup'
-import mixins from '@/mixins/mixins'
+import { useUiStore } from '@/stores/ui'
 
-export default {
-  name: 'AboutPage',
-  components: {
-    AboutView,
-  },
-  mixins: [mixins],
-  data() {
-    return {
-      settings: useSettingsStore(),
-    }
-  },
-  setup() {
-    Setup.setTitle('About')
-    Setup.setDescription(
-      'Nuxt 4 + Capacitor + PWA + Vuetify + PHP 開発テンプレートの概要と機能一覧です。',
-    )
-  },
-  async mounted() {
-    this.setTitle('About')
-    const developerOptions = localStorage.getItem('developerOptions')
-    if (developerOptions) {
-      try {
-        const options = JSON.parse(developerOptions)
-        if (options.statusBarNotch !== undefined) {
-          this.settings.hidden.isAndroid15OrHigher = options.statusBarNotch
-        }
-      } catch {
-        // ignore
-      }
-    }
-  },
-  methods: {
-    handleBack() {
-      if (window.history.length > 1) {
-        this.$router.back()
-      } else {
-        this.$router.push('/')
-      }
-    },
-    async sharePage() {
-      try {
-        await Share.share({
-          title: 'About - Nuxt4-Capacitor-Template-2026',
-          text: 'Nuxt 4 + Capacitor + PWA + Vuetify + PHP 開発テンプレート',
-          url: window.location.href,
-          dialogTitle: '共有',
-        })
-      } catch {
-        if (navigator.clipboard) {
-          await navigator.clipboard.writeText(window.location.href)
-          await Toast.show({ text: 'URLをコピーしました' })
-        }
-      }
-    },
-  },
+useHead({ title: 'Dopamine について | Dopamine' })
+
+const settings = useSettingsStore()
+const ui = useUiStore()
+const router = useRouter()
+const version = '1.0.0'
+
+const platformLabel = computed(() => {
+  const p = Capacitor.getPlatform()
+  return p === 'android' ? 'Android アプリ' : p === 'ios' ? 'iOS アプリ' : 'Web ブラウザ'
+})
+
+/** バージョンを 7 回タップで開発者オプションを有効化 */
+let taps = 0
+let tapTimer: ReturnType<typeof setTimeout> | null = null
+const tapVersion = () => {
+  if (settings.developerOptions.enabled) {
+    router.push('/settings/developer-options')
+    return
+  }
+  taps++
+  if (tapTimer) clearTimeout(tapTimer)
+  tapTimer = setTimeout(() => (taps = 0), 1500)
+  if (taps >= 7) {
+    settings.developerOptions.enabled = true
+    ui.notify('開発者オプションが有効になりました')
+    taps = 0
+  } else if (taps >= 4) {
+    ui.notify(`あと ${7 - taps} 回`)
+  }
 }
 </script>
 
 <style lang="scss" scoped>
-.about-page-root {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  height: 100dvh;
-  position: relative;
-  overflow: hidden;
+.about {
+  max-width: 560px;
+  margin: 0 auto;
+}
 
-  .about-page-header {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    z-index: 10;
-    background: rgba(var(--v-theme-surface), 0.95);
-    backdrop-filter: blur(8px);
-    border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+.brand {
+  text-align: center;
+  padding: 16px 0 8px;
 
-    .header-title {
-      font-size: 1.1em;
-      font-weight: 700;
-      margin: 0;
+  .logo {
+    width: 96px;
+    height: 96px;
+    border-radius: 24px;
+    box-shadow: 0 16px 40px rgba(var(--v-theme-primary), 0.4);
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .name {
+    font-size: 1.8rem;
+    font-weight: 900;
+    margin-top: 12px;
+  }
+
+  .version {
+    font-size: 0.85rem;
+    opacity: 0.6;
+    cursor: default;
+    user-select: none;
+  }
+
+  .tagline {
+    font-size: 0.9rem;
+    margin-top: 8px;
+    opacity: 0.8;
+  }
+}
+
+.features {
+  list-style: none;
+  padding: 0 8px;
+  margin: 0;
+
+  li {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 8px 0;
+    font-size: 0.9rem;
+
+    .v-icon {
+      color: rgb(var(--v-theme-primary));
+      margin-top: 2px;
     }
   }
+}
 
-  .about-page-content {
-    margin-top: 56px;
-    height: calc(100% - 56px);
-    overflow-y: auto;
-    padding: 16px;
-  }
+.copyright {
+  text-align: center;
+  font-size: 0.75rem;
+  opacity: 0.5;
+  margin-top: 32px;
 }
 </style>

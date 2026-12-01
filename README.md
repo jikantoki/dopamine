@@ -1,332 +1,155 @@
-# Nuxt4-Capacitor-Template-2026
+# Dopamine
 
 <p align="center">
-  <img src="./public/icon.png" alt="Nuxt4-Capacitor-Template-2026 アイコン" width="128" height="128" style="border-radius: 28px;">
+  <img src="./public/icon.png" alt="Dopamine アイコン" width="128" height="128">
 </p>
 
 <p align="center">
-  <strong>Nuxt 4 + Capacitor 8 + PWA + Vuetify 3 + Custom CSS + PHP Backend</strong><br>
-  Web（PWA）およびモバイルアプリ（iOS / Android）を単一のコードベースから高速開発できる、2026年最新仕様のプロダクション対応テンプレートリポジトリです。
+  <strong>Subsonic とローカルファイルに対応したオーディオプレイヤー</strong><br>
+  Nuxt 4 + Capacitor 8 で作った、Android アプリ／Web アプリ共通のプレイヤーです。
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Nuxt-4.3+-00DC82?logo=nuxtdotjs&logoColor=white" alt="Nuxt 4">
-  <img src="https://img.shields.io/badge/Vue.js-3.5+-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue 3">
-  <img src="https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
-  <img src="https://img.shields.io/badge/Vuetify-3.x-1867C0?logo=vuetify&logoColor=white" alt="Vuetify 3">
-  <img src="https://img.shields.io/badge/Capacitor-8.x-119EFF?logo=capacitor&logoColor=white" alt="Capacitor 8">
-  <img src="https://img.shields.io/badge/PWA-Enabled-5A0FC8?logo=pwa&logoColor=white" alt="PWA">
-  <img src="https://img.shields.io/badge/PHP-8.2+-777BB4?logo=php&logoColor=white" alt="PHP">
-  <img src="https://img.shields.io/badge/MySQL-5.7+-4479A1?logo=mysql&logoColor=white" alt="MySQL">
-</p>
+- アプリ名: **Dopamine**
+- アプリ ID: **xyz.enoki.dopamine**
+- 対応: Android（Capacitor） / Web ブラウザ（PWA としてインストール可）
 
 ---
 
-## 目次
+## できること
 
-1. [概要](#概要)
-2. [主な機能・特徴](#主な機能特徴)
-3. [技術スタック](#技術スタック)
-4. [ページ・コンポーネント構成](#ページコンポーネント構成)
-5. [ディレクトリ構成](#ディレクトリ構成)
-6. [環境構築・クイックスタート](#環境構築クイックスタート)
-   - [前提条件](#前提条件)
-   - [1. 依存パッケージのインストール](#1-依存パッケージのインストール)
-   - [2. 環境変数の設定 (.env)](#2-環境変数の設定-env)
-   - [3. バックエンド設定 (env.php) & データベース初期化](#3-バックエンド設定-envphp--データベース初期化)
-   - [4. 開発サーバーの起動](#4-開発サーバーの起動)
-7. [モバイルアプリ開発 (Capacitor 8)](#モバイルアプリ開発-capacitor-8)
-   - [Web アセットの生成とネイティブ同期](#web-アセットの生成とネイティブ同期)
-   - [Android Studio での実行・デバッグ](#android-studio-での実行デバッグ)
-   - [アイコン・スプラッシュ画像の自動生成](#アイコンスプラッシュ画像の自動生成)
-8. [カスタマイズガイド](#カスタマイズガイド)
-   - [アプリ名・パッケージIDの変更](#アプリ名パッケージidの変更)
-   - [テーマカラー・フォントの調整](#テーマカラーフォントの調整)
-9. [ライセンス](#ライセンス)
+### Subsonic ストリーミング
 
----
+- Subsonic API 互換サーバー（Navidrome / Airsonic-Advanced / Gonic など）に接続
+- アルバム（新着・名前順・最近再生・よく再生・お気に入り・ランダム）、アーティスト、フォルダ、ランダム曲で閲覧
+- トークン認証（MD5 + salt）。LDAP 連携などトークン非対応サーバー向けに旧方式の認証も選択可
+- 最大ビットレート指定（サーバー側トランスコード）、再生回数の記録（scrobble）
 
-## 概要
+### ローカルファイル再生
 
-**Nuxt4-Capacitor-Template-2026** は、次世代のマルチプラットフォームアプリケーション開発を最速で開始するために設計されたボイラープレートテンプレートです。
+- 端末の音楽ファイルを取り込み（mp3 / m4a / aac / flac / ogg / opus / wav / webm など）
+- **フォルダごとに分けて表示**
+  - Web 版: 「フォルダを選択」でフォルダ構成ごと取り込み
+  - Android / Web 共通: 「ファイルを選択」時に保存先フォルダ名を指定
+  - フォルダ名の変更、曲の別フォルダへの移動、削除に対応
+- ID3 / Vorbis コメント / MP4 タグからタイトル・アーティスト・アルバム・トラック番号・カバー画像を読み取り（[music-metadata](https://github.com/Borewit/music-metadata)）
+- 取り込んだファイルは IndexedDB に保存するので、元ファイルを動かしても再生できます
 
-- **Web / PWA**: 最新の Nuxt 4 (app/ ディレクトリ構造) と Nitro エンジンによる高速 SSR / SSG、Service Worker によるオフライン対応
-- **Mobile (iOS / Android)**: Capacitor 8 による高品質なハイブリッドアプリ化。ステータスバー連動、Android 15 Edge-to-Edge（切り欠き・ノッチ）対応
-- **UI / デザイン**: Vuetify 3 (vuetify-nuxt-module) と統一フォント（Zen Maru Gothic）、SCSS レスポンシブミックスイン
-- **バックエンド**: 軽量で即座に動作する PHP 8.2+ REST API と MySQL データベーススキーマ（ユーザー認証、セッション管理、プロフィール、WebPush通知、画像アップロード）
+### 検索
 
----
+- ローカル: **ファイル名・タイトル・アーティスト名・アルバム名** を横断検索
+  - 検索対象のフィールドはチップで ON/OFF 可能
+  - スペース区切りで AND 検索、ひらがな／カタカナ・全角／半角・大文字／小文字を区別しない
+- Subsonic: サーバー側の `search3` でタイトル・アーティスト・アルバムを検索
 
-## 主な機能・特徴
+### 再生速度
 
-- **Nuxt 4 互換アーキテクチャ**
-  - `future.compatibilityVersion: 4` を有効化し、Nuxt 4 標準の `app/` ディレクトリ構造を採用
-  - Pinia 永続化ストア (`pinia-plugin-persistedstate`) によるセッション・設定の保持
-  - `@nuxtjs/i18n` による多言語化設定基盤
-- **Capacitor 8 ネイティブ統合**
-  - `@capacitor/core`, `@capacitor/android`, `@capacitor/status-bar`, `@capacitor/share`, `@capacitor/toast`, `@capacitor/camera`, `@capacitor/device` を標準搭載
-  - Android 15 の Edge-to-Edge 仕様に対応したステータスバー・ナビゲーションバーのパディング自動調整
-  - 開発者オプションによるステータスバーノッチの表示切り替えデバッグ機能
-- **PWA (Progressive Web App) 対応**
-  - Web App Manifest (`manifest.json`) と Service Worker (`sw.js`) によるブラウザ直接インストール対応
-  - `@ionic/pwa-elements` によるネイティブ風UIポリフィル
-  - Web Push 通知の受信・登録基盤
-- **モダンデザイン & カスタムCSS**
-  - Vuetify 3 マテリアルデザインコンポーネント & MDI アイコン (`@mdi/font`)
-  - システム設定連動のライト / ダークテーマ自動切り替え & StatusBar 連動
-  - 全体を丸ゴシック（Zen Maru Gothic）に統一
-  - モバイル・タブレット・PWA を識別する SCSS メディアクエリミックスイン (`@mixin mq`)
-- **洗練された標準 UI ページ**
-  - **ようこそ画面 (トップ)**: 主要機能の紹介カードと各画面へのクイックリンク
-  - **About ページ**: テンプレート概要、特徴、技術スタック、利用ガイド
-  - **設定ページ**: 外観（テーマ/言語）、通知、利用規約、プライバシーポリシー、開発者オプション、ログイン
-  - **ナビゲーションバー (BottomNav)**: 固定ボトムナビゲーションと「ようこそダイアログ」
-  - **スプラッシュ画面 (commonSplash)**: アプリ起動時のスムーズな初期化表示
-  - **QRコードスキャナー**: カメラを用いたQRコード読み取り画面
-  - **利用規約 & プライバシーポリシー**: アプリ公開に必須の規約テンプレート
-  - **サイバーパンク風 404 ページ**: ターミナル風自己診断コンソール付き 404 画面
-- **PHP REST API & MySQL バックエンド**
-  - API ID / Token / AccessKey によるセキュアな認証ヘッダー
-  - トークンベースのユーザー認証、管理者登録、パスワード再設定
-  - プロフィール管理 & 画像アップロード
-  - Web Push トークン管理・配信スクリプト
-  - `database.sql` によるワンクリック DB スキーマ作成
+- **0.5〜4.0 倍の範囲を 0.05 刻み**で変更（スライダー／−＋ボタン（長押しで連続）／プリセット）
+- 音程を保つ（ピッチ補正）のオン・オフ
+- 「曲が変わったら 1.00x に戻す」設定
+
+### その他
+
+- シャッフル・リピート（全曲／1曲）・再生キュー（並べ替え・削除）
+- 再生キューと再生位置を保存し、次回起動時に復元
+- Android: フォアグラウンドサービス + MediaSession で **バックグラウンド再生・通知／ロック画面／Bluetooth ボタン操作**
+- Web: Media Session API、キーボードショートカット（Space / ← → / Shift+← → / [ ] / \）
+- ライト／ダーク／システム連動テーマ
 
 ---
 
 ## 技術スタック
 
-| 分類 | 技術 / ライブラリ | バージョン | 用途 |
-| :--- | :--- | :--- | :--- |
-| **Framework** | Nuxt | ^4.3.1 | フルスタック Web フレームワーク (Nuxt 4 モード) |
-| **Core UI** | Vue.js | ^3.5.0 | リアクティブ UI ライブラリ |
-| **Language** | TypeScript | ^5.x | 型安全な開発言語 |
-| **UI Component** | Vuetify 3 | ^0.19.5 (Module) | マテリアルデザインコンポーネント |
-| **Icons** | Material Design Icons | ^7.4.47 | MDI アイコンフォント |
-| **Native Runtime** | Capacitor | ^8.1.0 | iOS / Android ネイティブアプリブリッジ |
-| **State Store** | Pinia | ^3.0.4 | 状態管理 & 永続化 (`persistedstate`) |
-| **Template Syntax**| Pug | ^3.0.3 | 簡潔な HTML テンプレート記法 |
-| **Styling** | Sass (sass-embedded) | ^1.97.3 | SCSS カスタムスタイル |
-| **Backend** | PHP | 8.2+ | 軽量 REST API サーバー |
-| **Database** | MySQL / MariaDB | 5.7+ / 8.0+ | リレーショナルデータベース |
-
----
-
-## ページ・コンポーネント構成
-
-```
-app/
-├── app.vue                          # アプリケーションルート (共通レイアウト, テーマ連動, Android15ノッチ対応)
-├── error.vue                        # エラーハンドリング
-├── components/
-│   ├── about/
-│   │   └── AboutView.vue            # About コンポーネント (特徴, 技術スタック, ガイド)
-│   └── common/
-│       ├── BottomNav.vue            # ボトムナビゲーション & ようこそダイアログ
-│       └── commonSplash.vue         # 起動時スプラッシュ画面
-├── data/
-│   └── profile.ts                   # テンプレート情報・技術スタック定義
-├── js/
-│   ├── ajaxFunctions.ts             # Ajax 通信ユーティリティ
-│   ├── contentApi.ts                # PHP バックエンド通信クライアント
-│   ├── Functions.ts                 # 共通ヘルパー関数
-│   ├── indexedDb.ts                 # IndexedDB 永続化ヘルパー
-│   ├── metaFunctions.ts             # メタタグ操作
-│   ├── setup.ts                     # タイトル・OGP設定ヘルパー
-│   └── webpush.ts                   # WebPush 登録・購読ヘルパー
-├── mixins/
-│   └── mixins.ts                    # Vue 共通 Mixin (Cookie操作, AjaxWithAuth等)
-├── pages/
-│   ├── index.vue                    # ホーム・ようこそ画面 (機能紹介 & クイックリンク)
-│   ├── about.vue                    # About ページ (テンプレート情報)
-│   ├── login.vue                    # ログイン画面
-│   ├── registar.vue                 # 管理者アカウント作成画面
-│   ├── password_reset.vue           # パスワード再設定画面
-│   ├── privacy.vue                  # プライバシーポリシー
-│   ├── terms.vue                    # 利用規約
-│   ├── qrcode.vue                   # QRコードスキャナー画面
-│   ├── [...slug].vue                # 404 Not Found (サイバーパンク風診断UI)
-│   ├── profile/
-│   │   └── index.vue                # ユーザープロフィール画面
-│   ├── settings/
-│   │   ├── index.vue                # 設定トップ画面
-│   │   ├── display.vue              # 外観設定 (テーマ切り替え, 言語)
-│   │   ├── developer-options.vue    # 開発者オプション (ノッチ切り欠き強制制御)
-│   │   └── profile.vue              # プロフィール編集画面 (画像アップロード)
-│   └── user/
-│       └── [userId].vue             # 公開ユーザープロフィール画面
-└── stores/
-    ├── meta.ts                      # ページメタ情報ストア
-    ├── myProfile.ts                 # ログインユーザープロファイルストア (永続化)
-    ├── navigation.ts                # ナビゲーションダイアログ制御ストア
-    └── settings.ts                  # アプリ設定ストア (テーマ, ノッチフラグ, 永続化)
-```
+| 分類 | 内容 |
+| --- | --- |
+| フレームワーク | Nuxt 4（SPA モード `ssr: false`）, Vue 3, TypeScript |
+| UI | Vuetify（vuetify-nuxt-module）, MDI アイコン, Pug テンプレート, SCSS |
+| 状態管理 | Pinia + pinia-plugin-persistedstate（localStorage） |
+| ストレージ | IndexedDB（idb） |
+| タグ解析 | music-metadata |
+| ネイティブ | Capacitor 8（App, StatusBar, CapacitorHttp）+ 自作プラグイン `MediaControls` |
 
 ---
 
 ## ディレクトリ構成
 
 ```
-.
-├── android/                         # Capacitor Android ネイティブプロジェクト
-├── app/                             # Nuxt 4 フロントエンドソース
-├── assets/                          # アイコン生成用元画像 (icon-only, icon-foreground, etc.)
-├── icons/                           # 各解像度アプリアイコン
-├── php/                             # PHP REST API バックエンド
-│   ├── functions/                   # 認証・DB・メール・Push通知ユーティリティ
-│   ├── public/                      # 静的公開ディレクトリ (uploads)
-│   ├── createTable.php              # テーブル作成スクリプト
-│   ├── authAccount.php              # アカウント認証 API
-│   ├── loginAccount.php             # ログイン API
-│   ├── logoutAccount.php            # ログアウト API
-│   ├── updateProfile.php            # プロフィール更新 API
-│   ├── uploadImage.php              # 画像アップロード API
-│   └── ...                          # プッシュ通知、パスワード再設定等の API
-├── public/                          # 静的公開ファイル (manifest.json, sw.js, style.css)
-├── server/                          # Nitro サーバーエンジンルート & API
-│   ├── api/
-│   │   └── upload-image.post.ts     # ローカル画像アップロード API
-│   ├── routes/
-│   │   ├── sitemap.xml.ts           # 動的サイトマップ生成
-│   │   └── rssfeed.xml.ts           # RSS 2.0 フィード生成
-│   └── utils/
-│       └── siteData.ts              # サイト共通ユーティリティ
-├── capacitor.config.ts              # Capacitor 設定ファイル
-├── database.sql                     # MySQL 初期化用 SQL スキーマ
-├── env.example.php                  # PHP バックエンド用環境変数テンプレート
-├── .env.example                     # フロントエンド用環境変数テンプレート
-├── nuxt.config.ts                   # Nuxt 設定ファイル
-└── package.json                     # プロジェクト定義 & スクリプト
+app/
+├── app.vue                       # 画面全体のレイアウト（ミニプレイヤー・ナビ・再生画面）
+├── components/
+│   ├── common/                   # BottomNav, PageHeader, スプラッシュ
+│   ├── library/ImportDialog.vue  # ローカル曲の取り込み
+│   ├── media/                    # CoverArt, TrackList
+│   ├── player/                   # MiniPlayer, NowPlaying, SpeedControl, 再生キュー
+│   └── subsonic/                 # AlbumGrid など
+├── lib/
+│   ├── subsonic.ts               # Subsonic API クライアント
+│   ├── md5.ts                    # トークン認証用 MD5
+│   ├── localDb.ts                # IndexedDB（曲メタデータ・音声ファイル・カバー）
+│   ├── importer.ts               # 取り込み・タグ読み取り
+│   ├── search.ts                 # 検索用の正規化（かな・全半角）
+│   └── mediaControls.ts          # 通知/ロック画面操作（Android プラグイン / Media Session）
+├── pages/
+│   ├── index.vue                 # ライブラリ（フォルダ一覧）
+│   ├── folder.vue                # フォルダ内の曲（?name= / ?all=1）
+│   ├── search.vue                # 検索
+│   ├── subsonic/                 # Subsonic（一覧・album/[id]・artist/[id]・dir/[id]）
+│   └── settings/                 # 設定（subsonic / playback / library / display）
+└── stores/                       # player / library / settings / ui
+
+android/app/src/main/java/xyz/enoki/dopamine/
+├── MainActivity.java
+├── MediaControlsPlugin.java      # JS ⇔ ネイティブの橋渡し
+└── PlaybackService.java          # フォアグラウンドサービス + MediaSession + 通知
 ```
 
 ---
 
-## 環境構築・クイックスタート
+## 開発
 
-### 前提条件
+### 必要なもの
 
-- **Node.js**: `v20.x` または `v22.x` 以上推奨
-- **npm** / **yarn** / **pnpm**
-- **PHP**: `8.1` または `8.2+`（PHPバックエンドを使用する場合）
-- **MySQL**: `5.7+` または `8.0+`（PHPバックエンドを使用する場合）
-- **Android Studio**: Android アプリをビルドする場合
+- Node.js 22 以上 / Yarn 1.x
+- Android Studio（Android ビルド時）、JDK 21
 
-### 1. 依存パッケージのインストール
+### セットアップと起動（Web）
 
 ```bash
-npm install
+yarn install
+yarn dev          # http://localhost:10000
 ```
 
-### 2. フロントエンド環境変数の設定 (.env)
-
-ルートディレクトリに `.env` を作成します（`.env.example` をコピー）：
+### Web 版のビルド
 
 ```bash
-cp .env.example .env
+yarn generate     # .output/public（= dist）に静的ファイルを出力
 ```
 
-```ini
-# WebPush 設定（https://web-push-codelab.glitch.me/ 等で生成可能）
-NUXT_WEBPUSH_PUBLICKEY=
-NUXT_WEBPUSH_PRIVATEKEY=
+任意の静的ホスティングに置けば動きます。SPA なので、存在しないパスは `200.html` を返すように設定してください（`vercel.json` と `.htaccess` は設定済み）。
 
-# API 接続設定 (同一オリジンの場合は空欄でも自動解決されます)
-NUXT_API_ID=default
-NUXT_API_TOKEN=
-NUXT_API_ACCESSKEY=
-NUXT_API_HOST=
-```
+> **Subsonic サーバーの CORS について**
+> ブラウザ版はサーバー側で CORS（`Access-Control-Allow-Origin`）が許可されている必要があります。Navidrome は標準で許可されています。Android 版は CapacitorHttp 経由で通信するので CORS の影響を受けません。
+> また、HTTPS で配信した Web 版から `http://` のサーバーには接続できません（混在コンテンツ）。Android 版は `http://` の LAN 内サーバーにも接続できます。
 
-### 3. バックエンド設定 (env.php) & データベース初期化
-
-1. `env.example.php` をコピーしてプロジェクトルートの上位ディレクトリ（または指定パス）に `env.php` を配置します：
+### Android
 
 ```bash
-cp env.example.php ../env.php
+yarn cap:sync          # nuxt generate → cap sync android
+yarn cap:open:android  # Android Studio で開く
+# まとめて: yarn android
 ```
 
-2. `MySQL_Host`, `MySQL_DBName`, `MySQL_User`, `MySQL_Password`, `Admin_Register_Key` を環境に合わせて設定します。
-3. MySQL に `database.sql` をインポートして初期テーブルを作成します：
+アイコン・スプラッシュは `assets/` の画像から生成しています。差し替えた場合は以下で再生成できます。
 
 ```bash
-mysql -u <ユーザー名> -p <データベース名> < database.sql
-```
-
-### 4. 開発サーバーの起動
-
-```bash
-npm run dev
-```
-
-ブラウザで `http://localhost:10000` を開きます。
-
----
-
-## モバイルアプリ開発 (Capacitor 8)
-
-本テンプレートは、Web 画面をそのまま iOS / Android ネイティブアプリとしてパッケージングできます。
-
-### Web アセットの生成とネイティブ同期
-
-```bash
-# 1. 静的 HTML/JS アセットを生成 (dist/ に出力)
-npm run generate
-
-# 2. 生成アセットを Capacitor ネイティブプロジェクトへ同期
-npx cap sync
-```
-
-※ または一括コマンド：
-```bash
-npm run cap:sync
-```
-
-### Android Studio での実行・デバッグ
-
-```bash
-npm run cap:open:android
-```
-
-Android Studio が起動したら、エミュレータまたは実機端末を選択して `Run (Shift + F10)` を実行します。
-
-### アイコン・スプラッシュ画像の自動生成
-
-`assets/` ディレクトリに元画像を配置し、以下のコマンドを実行すると各解像度のアプリアイコンとスプラッシュ画面が自動生成されます：
-
-```bash
-npx @capacitor/assets generate
+npx capacitor-assets generate --android \
+  --iconBackgroundColor '#e0267a' --iconBackgroundColorDark '#e0267a' \
+  --splashBackgroundColor '#f7f5fa' --splashBackgroundColorDark '#0d0b12'
 ```
 
 ---
 
-## カスタマイズガイド
+## メモ
 
-### アプリ名・パッケージIDの変更
-
-新しいアプリを作成する際は、以下のファイルを検索・置換します：
-
-1. **`capacitor.config.ts`**:
-   - `appId`: `'com.yourcompany.yourapp'`
-   - `appName`: `'Your App Name'`
-2. **`package.json`**:
-   - `name`: `'your-app-name'`
-3. **`android/app/build.gradle`**:
-   - `namespace = "com.yourcompany.yourapp"`
-   - `applicationId "com.yourcompany.yourapp"`
-4. **`android/app/src/main/res/values/strings.xml`**:
-   - `app_name`, `title_activity_main`, `package_name`
-5. **`public/manifest.json`**:
-   - `name`, `short_name`, `description`
-6. **`nuxt.config.ts`**:
-   - `app.head.title`, `app.head.meta`
-
-### テーマカラー・フォントの調整
-
-- **テーマカラー**: `app/app.vue` の `:root` および `.v-theme--light`, `.v-theme--dark` で `--v-theme-primary` の RGB 値を変更できます。
-- **フォント**: `nuxt.config.ts` の Google Fonts リンクおよび `app/app.vue` の `* { font-family: ... }` でお好みのフォントに変更可能です。
-
----
-
-## ライセンス
-
-MIT License
+- 取り込んだ曲はブラウザ／WebView の IndexedDB に保存されます。アプリのデータを消去すると曲も消えます。
+- Subsonic のパスワードは端末の localStorage に保存されます。
+- Android の「フォルダを選択」はファイル選択ダイアログの制約で使えないため、ファイル選択＋保存先フォルダ名の指定で整理します。

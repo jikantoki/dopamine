@@ -1,398 +1,351 @@
 ﻿<template lang="pug">
 v-app
-  common-splash-vue(v-show="splashScreen")
-  main(style="height: 100vh; height: 100dvh; min-width: 320px;")
+  common-splash(v-show="splashScreen")
+  .app-shell
     .status-bar-padding(:class="settings.hidden.isAndroid15OrHigher ? 'android-15-or-higher' : ''")
-    NuxtPage(:style="settings.hidden.isAndroid15OrHigher ? 'height: calc(100vh - 40px - 16px); height: calc(100dvh - 40px - 16px);' : ''")
+    .page-area
+      NuxtPage
+    MiniPlayer
     BottomNav
     .nav-bar-padding(:class="settings.hidden.isAndroid15OrHigher ? 'android-15-or-higher' : ''")
+  NowPlaying
+  PlayerSheets
+  v-snackbar(
+    v-model="ui.snackbar"
+    :color="ui.snackbarColor"
+    timeout="2500"
+    location="bottom"
+    :style="{ marginBottom: snackbarOffset }"
+  ) {{ ui.snackbarText }}
 </template>
 
-<script lang="ts">
+<script setup lang="ts">
+import { App as CapApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { StatusBar, Style } from '@capacitor/status-bar'
-import commonSplashVue from '@/components/common/commonSplash.vue'
+import { useTheme } from 'vuetify'
+import CommonSplash from '@/components/common/commonSplash.vue'
 import BottomNav from '@/components/common/BottomNav.vue'
-import mixins from '@/mixins/mixins'
-import { useMyProfileStore } from '@/stores/myProfile'
+import MiniPlayer from '@/components/player/MiniPlayer.vue'
+import NowPlaying from '@/components/player/NowPlaying.vue'
+import PlayerSheets from '@/components/player/PlayerSheets.vue'
+import { useLibraryStore } from '@/stores/library'
+import { usePlayerStore } from '@/stores/player'
 import { useSettingsStore } from '@/stores/settings'
+import { useUiStore } from '@/stores/ui'
 
-export default {
-  name: 'App',
-  components: {
-    commonSplashVue,
-    BottomNav,
-  },
-  mixins: [mixins],
-  data() {
-    return {
-      splashScreen: true,
-      myProfile: useMyProfileStore(),
-      settings: useSettingsStore(),
-    }
-  },
-  computed: {
-    hasBottomNav(): boolean {
-      return true
-    },
-  },
-  methods: {
-    applyTheme(theme: 'system' | 'light' | 'dark') {
-      const isDark =
-        theme === 'dark' ||
-        (theme === 'system' &&
-          window.matchMedia('(prefers-color-scheme: dark)').matches)
-      const targetTheme = isDark ? 'dark' : 'light'
+const settings = useSettingsStore()
+const library = useLibraryStore()
+const player = usePlayerStore()
+const ui = useUiStore()
+const theme = useTheme()
+const router = useRouter()
 
-      this.$vuetify.theme.change(targetTheme)
+const splashScreen = ref(true)
 
-      if (Capacitor.getPlatform() !== 'web') {
-        StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light })
-      }
-    },
-  },
-  watch: {
-    'settings.display.theme'(newTheme: 'system' | 'light' | 'dark') {
-      this.applyTheme(newTheme)
-    },
-  },
-  async mounted() {
-    // 開発者オプション
-    if (this.settings.developerOptions.statusBarNotch !== 'default') {
-      this.settings.hidden.isAndroid15OrHigher =
-        this.settings.developerOptions.statusBarNotch == 'true'
-    }
+const snackbarOffset = computed(() => (player.current ? '140px' : '72px'))
 
-    /** ログイン情報 */
-    if (this.myProfile.$state.guest == false) {
-      setTimeout(async () => {
-        const token = this.myProfile.userToken
-        const profile = await this.getProfile(this.myProfile.userId ?? '')
-        if (profile) {
-          profile.userToken = token
-          profile.guest = false
-          this.myProfile = {
-            ...this.myProfile,
-            ...profile,
-          }
-        }
-      }, 100)
-    } else {
-      this.myProfile.$reset()
-    }
-
-    // テーマの初期化と適用
-    this.applyTheme(this.settings.display.theme)
-
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    mediaQuery.addEventListener('change', () => {
-      if (this.settings.display.theme === 'system') {
-        this.applyTheme('system')
-      }
-    })
-
-    /**
-     * mountedの最後に記述
-     */
-    window.setTimeout(() => {
-      this.splashScreen = false
-    }, 300)
-  },
+const applyTheme = (mode: 'system' | 'light' | 'dark') => {
+  const isDark =
+    mode === 'dark' ||
+    (mode === 'system' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches)
+  theme.change(isDark ? 'dark' : 'light')
+  if (Capacitor.getPlatform() !== 'web') {
+    StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light }).catch(
+      () => {},
+    )
+    StatusBar.setBackgroundColor({
+      color: isDark ? '#0d0b12' : '#f7f5fa',
+    }).catch(() => {})
+  }
 }
+
+watch(
+  () => settings.display.theme,
+  (mode) => applyTheme(mode),
+)
+
+/** Android 15 以降の Edge-to-Edge 表示ではステータスバー分の余白が必要 */
+const detectAndroid15 = () => {
+  const override = settings.developerOptions.statusBarNotch
+  if (override !== 'default') {
+    settings.hidden.isAndroid15OrHigher = override === 'true'
+    return
+  }
+  if (Capacitor.getPlatform() !== 'android') {
+    settings.hidden.isAndroid15OrHigher = false
+    return
+  }
+  const m = navigator.userAgent.match(/Android (\d+)/)
+  settings.hidden.isAndroid15OrHigher = !!m && Number(m[1]) >= 15
+}
+
+watch(() => settings.developerOptions.statusBarNotch, detectAndroid15)
+
+/** Web 用のキーボードショートカット */
+const onKeydown = (e: KeyboardEvent) => {
+  const target = e.target as HTMLElement | null
+  if (
+    target &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.isContentEditable)
+  ) {
+    return
+  }
+  if (!player.current) return
+  switch (e.key) {
+    case ' ':
+      e.preventDefault()
+      player.toggle()
+      break
+    case 'ArrowLeft':
+      if (e.shiftKey) player.prev()
+      else player.seekBy(-5)
+      break
+    case 'ArrowRight':
+      if (e.shiftKey) player.next()
+      else player.seekBy(5)
+      break
+    case '[':
+      player.stepRate(-1)
+      break
+    case ']':
+      player.stepRate(1)
+      break
+    case '\\':
+      player.setRate(1)
+      break
+  }
+}
+
+onMounted(async () => {
+  applyTheme(settings.display.theme)
+  window
+    .matchMedia('(prefers-color-scheme: dark)')
+    .addEventListener('change', () => {
+      if (settings.display.theme === 'system') applyTheme('system')
+    })
+  detectAndroid15()
+  window.addEventListener('keydown', onKeydown)
+
+  // Android の戻るボタン：開いているシート → 画面 → アプリを背面へ
+  if (Capacitor.isNativePlatform()) {
+    CapApp.addListener('backButton', ({ canGoBack }) => {
+      if (player.speedOpen) player.speedOpen = false
+      else if (player.queueOpen) player.queueOpen = false
+      else if (player.nowPlayingOpen) player.nowPlayingOpen = false
+      else if (canGoBack && window.history.state?.back) router.back()
+      else CapApp.minimizeApp()
+    })
+  }
+
+  await library.load()
+  // 前回のキューを復元（自動再生はしない）
+  if (player.current) {
+    player.updateCover(player.current)
+    player.currentTime = player.savedPosition
+    player.duration = player.current.duration ?? 0
+  }
+
+  window.setTimeout(() => {
+    splashScreen.value = false
+  }, 300)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+})
 </script>
 
 <style lang="scss">
 @use 'sass:map';
-// フォントをZen Maru Gothicに統一
-* {
-  font-family: 'Zen Maru Gothic', sans-serif !important;
-}
 
-.status-bar-padding.android-15-or-higher {
-  height: 40px;
-  width: 100vw;
-  background-color: rgb(var(--v-theme-surface));
-}
-.nav-bar-padding.android-15-or-higher {
-  height: 16px;
-  width: 100vw;
+* {
+  font-family: 'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', sans-serif;
 }
 
 html,
 body,
 #__nuxt,
 .v-application {
-  min-height: 100vh;
-  min-height: 100dvh;
-}
-
-// body {
-//   user-select: none;
-// }
-
-hr {
-  border-color: rgba(var(--v-theme-on-surface), 0.3);
-  margin: 0.5em 1em;
-}
-
-main {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
 }
 
-//テーマカラーの変更
-//青紫がテーマカラー！
-.v-theme--dark {
-  --v-theme-primary: 225, 35, 120 !important;
-}
-.v-theme--light {
-  --v-theme-primary: 225, 35, 120 !important;
-}
-:root {
-  --v-theme-primary: 225, 35, 120 !important;
-}
-
-:root {
-  font-size: 16px;
-  --color-allow: #cceeff;
-  --color-error: #ffcccc;
-  --color-error: #cc2222;
-  --color-success: #338833;
-  /** アプリの色 */
-  --accent-color: rgb(var(--v-theme-primary));
-  /** アプリの色に合わせた文字色 */
-  --accent-text-color: #ffffff;
-  /** デフォルトのボーダー角の大きさ */
-  --border-radius: 16px;
-}
-
-button {
-  text-transform: none !important;
-  padding: 1em;
-}
-
-/** URLや日報をコピー用 */
-pre {
-  background: #cccccc;
-  color: #000000;
-  user-select: all;
-  overflow-x: auto;
-}
-
-img {
-  object-fit: cover;
-  object-position: center;
-}
-
-// 表示バグ対策
-.v-dialog > .v-overlay__content,
-.v-dialog > .v-overlay__content > form {
-  align-items: center;
-}
-
-/* --- 旧default.vueから復元した共通レイアウトスタイル --- */
-$breakpoints: (
-  'smartPhone': 'screen and (max-width:900px)',
-  'tablet': 'screen and (max-width:1400px)',
-  'pwa': '(display-mode: standalone)',
-) !default;
-
-@mixin mq($breakpoint) {
-  @media #{map.get($breakpoints, $breakpoint)} {
-    @content;
-  }
-}
-
-.center {
-  width: 60%;
-  margin: auto;
-  @include mq('tablet') {
-    width: 80%;
-  }
-  @include mq('smartPhone') {
-    width: 100%;
-  }
-}
-
-.wrap {
-  display: flex;
-  justify-content: center;
-  padding: 8px 0px;
-  flex-direction: column;
-  align-items: center;
-}
-
-.content {
-  width: 95%;
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+  min-width: 320px;
   display: flex;
   flex-direction: column;
-  padding: 8px 16px;
-  border-radius: var(--border-radius);
   overflow: hidden;
 }
 
-.wrap100vh {
-  min-height: 100vh !important;
-  min-height: 100dvh !important;
+.page-area {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
 }
 
-.top-android-15-or-higher {
-  height: calc(100vh - 40px - 16px) !important;
-  height: calc(100dvh - 40px - 16px) !important;
+.status-bar-padding.android-15-or-higher {
+  height: 40px;
+  flex-shrink: 0;
+  background-color: rgb(var(--v-theme-surface));
 }
 
-.big-img {
-  max-height: 300px;
-  object-fit: cover;
+.nav-bar-padding.android-15-or-higher {
+  height: 16px;
+  flex-shrink: 0;
+  background-color: rgb(var(--v-theme-surface));
+}
+
+/** 各ページ共通レイアウト */
+.page {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: rgb(var(--v-theme-background));
+}
+
+.page-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 12px 24px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.page-narrow {
+  max-width: 760px;
+  margin: 0 auto;
   width: 100%;
 }
 
-.img-wrap {
-  position: relative;
-  background-color: #000000;
-  p {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    -ms-transform: translate(-50%, -50%);
-    -webkit-transform: translate(-50%, -50%);
-    transform: translate(-50%, -50%);
-    margin: 0;
-    padding: 0;
-    color: white;
-    white-space: nowrap;
+.section-title {
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  opacity: 0.6;
+  margin: 16px 8px 8px;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 56px 24px;
+
+  .v-icon {
+    opacity: 0.4;
   }
-  img {
-    opacity: 0.7;
+
+  .title {
+    font-size: 1.1rem;
+    font-weight: 800;
+    margin: 8px 0 0;
   }
-}
 
-.relative {
-  position: relative;
-}
-
-.absolute {
-  position: absolute;
-}
-
-.allow-select {
-  user-select: auto;
-}
-
-.allow-select-all {
-  user-select: all;
-}
-
-.underline {
-  text-decoration: underline;
-}
-
-.ontext {
-  height: 1em;
-  vertical-align: middle;
-  object-fit: cover;
-}
-
-/** 見出し・テキストスタイル */
-.text-h0 {
-  font-size: 4em !important;
-}
-.text-h1 {
-  font-size: 3em !important;
-}
-.text-h2 {
-  font-size: 2.8em !important;
-}
-.text-h3 {
-  font-size: 2.4em !important;
-}
-.text-h4 {
-  font-size: 2.2em !important;
-}
-.text-h5 {
-  font-size: 2em !important;
-}
-.text-h6,
-.text {
-  font-size: 1.5em !important;
-}
-.text-h7,
-.text-small {
-  font-size: 1em !important;
-}
-
-.text-h0,
-.text-h1,
-.text-h2,
-.text-h3 {
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.text-h0,
-.text-h1,
-.text-h2,
-.text-h3,
-.text-h4,
-.text-h5,
-.text-h6 {
-  margin-top: 0.2em;
-  margin-bottom: 0.2em;
-}
-
-/** レスポンシブ表示切り替え */
-.is-mobile {
-  display: none;
-  @include mq('smartPhone') {
-    display: initial;
+  .desc {
+    font-size: 0.85rem;
+    opacity: 0.65;
+    margin: 0 0 8px;
   }
 }
 
-.is-not-mobile {
-  display: initial;
-  @include mq('smartPhone') {
-    display: none;
+.v-btn {
+  text-transform: none !important;
+  letter-spacing: 0.02em;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+/** 設定画面系の共通スタイル */
+.settings-list {
+  max-width: 640px;
+  margin: 0 auto;
+
+  .setting-item {
+    display: flex;
+    align-items: center;
+    padding: 14px 16px;
+    border-radius: 14px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    background: rgba(var(--v-theme-on-surface), 0.04);
+
+    &:hover {
+      background: rgba(var(--v-theme-on-surface), 0.07);
+    }
+
+    .icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-right: 14px;
+      background: rgba(var(--v-theme-primary), 0.14);
+      color: rgb(var(--v-theme-primary));
+      flex-shrink: 0;
+    }
+
+    .text {
+      flex: 1;
+      min-width: 0;
+
+      .title {
+        font-size: 1rem;
+        font-weight: 800;
+        margin: 0 0 2px;
+      }
+
+      .description {
+        font-size: 0.8rem;
+        opacity: 0.65;
+        margin: 0;
+      }
+    }
   }
-}
 
-.is-pwa {
-  display: none;
-  @include mq('pwa') {
-    display: initial;
+  .setting-button-item {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+
+    .li {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 14px 8px;
+      border-radius: 14px;
+      cursor: pointer;
+      background: rgba(var(--v-theme-on-surface), 0.04);
+      border: 2px solid transparent;
+
+      p {
+        margin: 0;
+        font-size: 0.85rem;
+        font-weight: 700;
+      }
+
+      &.selected {
+        border-color: rgb(var(--v-theme-primary));
+        background: rgba(var(--v-theme-primary), 0.1);
+        color: rgb(var(--v-theme-primary));
+      }
+    }
   }
-}
-
-.is-not-pwa {
-  display: initial;
-  @include mq('pwa') {
-    display: none;
-  }
-}
-
-.v-card-text {
-  padding: 1em;
-}
-
-.v-responsive__sizer {
-  display: none;
-}
-
-.v-chip {
-  padding: 0.5em 0.7em;
-  margin: 0 0.2em;
-}
-
-html {
-  overflow: auto;
-}
-
-.wrapper {
-  .toast {
-    z-index: 99999;
-  }
-}
-pwa-toast {
-  z-index: 99999;
 }
 </style>

@@ -1,7 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Nuxt4-Capacitor-Template-2026</string>
-    <string name="title_activity_main">Nuxt4-Capacitor-Template-2026</string>
-    <string name="package_name">com.example.nuxt4capacitortemplate2026</string>
-    <string name="custom_url_scheme">com.example.nuxt4capacitortemplate2026</string>
+    <string name="app_name">Dopamine</string>
+    <string name="title_activity_main">Dopamine</string>
+    <string name="package_name">xyz.enoki.dopamine</string>
+    <string name="custom_url_scheme">xyz.enoki.dopamine</string>
+    <string name="playback_channel_name">再生中の曲</string>
+    <string name="playback_channel_description">再生コントロールを通知に表示します</string>
 </resources>

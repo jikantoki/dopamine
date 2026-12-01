@@ -1,16 +1,37 @@
 import { defineStore } from 'pinia'
+import type { SubsonicConfig } from '@/lib/subsonic'
 
 export const useSettingsStore = defineStore('settings', {
   state: () => ({
-    /** 表示と言語設定 */
+    /** 表示設定 */
     display: {
       /** テーマ */
       theme: 'system' as 'system' | 'light' | 'dark',
-      /** 言語 */
-      language: '日本語' as const,
     },
-    /** 通知設定 */
-    notification: {},
+    /** 再生設定 */
+    playback: {
+      /** 再生速度（0.5〜4.0、0.05刻み） */
+      rate: 1,
+      /** 速度変更時に音程を保つ */
+      preservesPitch: true,
+      /** 曲ごとに速度を 1.00x に戻す */
+      resetRateOnTrackChange: false,
+      /** 音量（0〜1） */
+      volume: 1,
+    },
+    /** Subsonic サーバー */
+    subsonic: {
+      url: '',
+      username: '',
+      password: '',
+      legacyAuth: false,
+      maxBitRate: 0,
+    } as SubsonicConfig,
+    /** ライブラリ表示 */
+    library: {
+      /** 曲の並び順 */
+      sort: 'trackNo' as 'trackNo' | 'title' | 'artist' | 'addedAt' | 'fileName',
+    },
     /** 開発者オプション */
     developerOptions: {
       /** 開発者オプションが有効 */

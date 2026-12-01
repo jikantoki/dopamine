@@ -1,28 +1,18 @@
 <template lang="pug">
 .wait
-  .wait-wrap(style="background:rgb(var(--v-theme-background));")
-    img.splash-img(src="/icon.png" alt="App Icon" onerror="this.src='/favicon.ico'")
-    p.mt-4.text-h5.font-weight-bold.splash-title Nuxt4-Capacitor-Template-2026
-    p.text-caption.text-medium-emphasis.splash-subtitle Nuxt 4 + Capacitor + PWA + Vuetify + PHP
-    .ma-8
-    .loading
-      v-progress-linear(indeterminate color="primary" rounded height="4")
+  .wait-wrap
+    img.splash-img(src="/icon.png" alt="Dopamine")
+    p.splash-title Dopamine
+    p.splash-subtitle Subsonic & Local Audio Player
 </template>
 
-<script lang="ts">
-export default {
-  name: 'CommonSplash',
-}
-</script>
+<script setup lang="ts"></script>
 
 <style lang="scss" scoped>
 .wait-wrap {
   position: fixed;
   z-index: 9999;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   background-color: rgb(var(--v-theme-background));
   display: flex;
   align-items: center;
@@ -33,20 +23,31 @@ export default {
     width: 96px;
     height: 96px;
     border-radius: 24px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 16px 48px rgba(var(--v-theme-primary), 0.45);
+    animation: pulse 1.2s ease-in-out infinite;
   }
 
   .splash-title {
-    letter-spacing: 0.5px;
-    margin-bottom: 2px;
+    margin: 20px 0 0;
+    font-size: 1.8rem;
+    font-weight: 900;
+    letter-spacing: 0.04em;
   }
 
   .splash-subtitle {
-    letter-spacing: 0.8px;
+    margin: 4px 0 0;
+    font-size: 0.8rem;
+    opacity: 0.6;
   }
+}
 
-  .loading {
-    width: 140px;
+@keyframes pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
   }
 }
 </style>
