@@ -21,6 +21,8 @@ export interface PlayableTrack {
   folder?: string
   /** Subsonic: coverArt ID / ローカル: カバー画像があれば曲 ID */
   coverId?: string
+  /** Subsonic: どのサーバーの曲か（保存したサーバーの ID） */
+  serverId?: string
   /** Subsonic: アルバム ID（アルバムへ移動する用） */
   albumId?: string
   /** Subsonic: アーティスト ID */
@@ -48,6 +50,8 @@ export interface LocalTrackMeta {
   size: number
   hasCover: boolean
   addedAt: number
+  /** Android: 取り込み元ファイルの content:// URI（ファイルはコピーしない） */
+  uri?: string
 }
 
 export const localTrackToPlayable = (t: LocalTrackMeta): PlayableTrack => ({

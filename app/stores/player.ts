@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
-import { getCover, getTrackFile } from '@/lib/localDb'
+import { watch } from 'vue'
+import { getTrackFile } from '@/lib/localDb'
 import { mediaControls, type MediaAction } from '@/lib/mediaControls'
+import { NativePlayer, useNativeEngine } from '@/lib/native'
 import { subsonicApi } from '@/lib/subsonic'
 import type { PlayableTrack } from '@/lib/types'
 import { useLibraryStore } from './library'
@@ -18,6 +20,8 @@ export const normalizeRate = (rate: number) => {
 
 export type RepeatMode = 'off' | 'all' | 'one'
 
+const STORAGE_KEY = 'player'
+
 /** ストアの外に置く（リアクティブにしない）再生エンジン */
 let audio: HTMLAudioElement | null = null
 let currentObjectUrl: string | null = null
@@ -27,6 +31,17 @@ let lastMediaUpdate = 0
 let lastPositionSave = 0
 let scrobbled = false
 let mediaInitialized = false
+
+// ---- Android ネイティブ再生エンジン ----
+const native = () => useNativeEngine()
+let nativeInitialized = false
+/** ネイティブ側にキューを渡したことがあるか（起動直後の空キュー通知で復元分を消さないため） */
+let nativeLoaded = false
+let lastNativeKey: string | null = null
+let lastNativeSave = 0
+
+/** Pinia の Proxy を外してネイティブへ渡せる形にする */
+const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
 const shuffleArray = <T>(arr: T[]) => {
   const a = [...arr]
@@ -56,6 +71,9 @@ export const usePlayerStore = defineStore('player', {
     error: '' as string,
     /** 表示中カバーの URL */
     coverUrl: null as string | null,
+    /** Android: ネイティブ側の「次へ／前へ」可否 */
+    nativeHasNext: false,
+    nativeHasPrev: false,
     nowPlayingOpen: false,
     queueOpen: false,
     speedOpen: false,
@@ -66,15 +84,209 @@ export const usePlayerStore = defineStore('player', {
       return state.queue[state.index] ?? null
     },
     hasNext(state): boolean {
+      if (native() && nativeLoaded) return state.nativeHasNext
       return state.index < state.queue.length - 1 || state.repeat === 'all'
     },
     hasPrev(state): boolean {
+      if (native() && nativeLoaded) return state.nativeHasPrev
       return state.index > 0 || state.repeat === 'all'
     },
   },
 
   actions: {
+    // ================= 保存・復元 =================
+    /**
+     * 前回のキューを復元する
+     * （再生位置は頻繁に変わるので、自動永続化ではなく間引いて保存する）
+     */
+    restore() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY)
+        if (!raw) return
+        const d = JSON.parse(raw)
+        this.$patch({
+          queue: Array.isArray(d.queue) ? d.queue : [],
+          originalQueue: Array.isArray(d.originalQueue) ? d.originalQueue : null,
+          index: typeof d.index === 'number' ? d.index : -1,
+          shuffle: !!d.shuffle,
+          repeat: d.repeat === 'all' || d.repeat === 'one' ? d.repeat : 'off',
+          savedPosition: Number(d.savedPosition) || 0,
+        })
+      } catch {
+        // 壊れていたら無視
+      }
+    },
+
+    startPersist() {
+      let timer: ReturnType<typeof setTimeout> | null = null
+      const save = () => {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(() => {
+          try {
+            localStorage.setItem(
+              STORAGE_KEY,
+              JSON.stringify({
+                queue: this.queue,
+                originalQueue: this.originalQueue,
+                index: this.index,
+                shuffle: this.shuffle,
+                repeat: this.repeat,
+                savedPosition: this.savedPosition,
+              }),
+            )
+          } catch {
+            // 容量オーバーなどは無視
+          }
+        }, 800)
+      }
+      watch(
+        () => ({
+          queue: this.queue,
+          originalQueue: this.originalQueue,
+          index: this.index,
+          shuffle: this.shuffle,
+          repeat: this.repeat,
+          savedPosition: this.savedPosition,
+        }),
+        save,
+        { deep: true },
+      )
+      window.addEventListener('pagehide', () => {
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
+        try {
+          localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+              queue: this.queue,
+              originalQueue: this.originalQueue,
+              index: this.index,
+              shuffle: this.shuffle,
+              repeat: this.repeat,
+              savedPosition: this.savedPosition,
+            }),
+          )
+        } catch {
+          // ignore
+        }
+      })
+    },
+
     // ================= 初期化 =================
+    /** Android: ネイティブ再生エンジンと接続する（アプリ起動時に 1 回） */
+    async initNative() {
+      if (nativeInitialized || !native()) return
+      nativeInitialized = true
+      const settings = useSettingsStore()
+
+      await NativePlayer.addListener('state', (st) => {
+        this.isPlaying = st.playing
+        this.buffering = st.buffering && st.playWhenReady
+        if (st.count > 0) {
+          nativeLoaded = true
+          this.index = st.index
+          this.currentTime = st.position
+          if (st.duration > 0) this.duration = st.duration
+          const now = Date.now()
+          if (now - lastNativeSave > 5000) {
+            lastNativeSave = now
+            this.savedPosition = st.position
+          }
+        }
+        this.shuffle = st.shuffle
+        this.repeat = st.repeat
+        this.nativeHasNext = st.hasNext
+        this.nativeHasPrev = st.hasPrev
+        if (st.key !== lastNativeKey) {
+          const changed = lastNativeKey !== null && st.key !== null
+          lastNativeKey = st.key
+          scrobbled = false
+          this.error = ''
+          if (changed && settings.playback.resetRateOnTrackChange) {
+            this.setRate(1)
+          }
+          const t = this.current
+          if (t && t.key === st.key) {
+            this.updateCover(t)
+            if (t.source === 'subsonic') {
+              subsonicApi.scrobble(settings.serverConfig(t.serverId), t.id, false)
+            }
+          }
+        }
+        this.maybeScrobble(st.ended)
+      })
+
+      await NativePlayer.addListener('queue', (q) => {
+        if (q.tracks.length === 0 && !nativeLoaded) return
+        const same =
+          q.tracks.length === this.queue.length &&
+          q.tracks.every((t, i) => t.key === this.queue[i]?.key)
+        if (!same) {
+          this.queue = q.tracks
+          this.originalQueue = null
+        }
+        this.index = q.index
+        if (q.tracks.length > 0) nativeLoaded = true
+        const t = this.current
+        if (t) this.updateCover(t)
+      })
+
+      await NativePlayer.addListener('error', (e) => {
+        this.error = e.message
+      })
+
+      // Android Auto などアプリ画面が無いときにも Subsonic を使えるよう設定を渡す
+      watch(
+        () => ({
+          servers: plain(settings.subsonicServers),
+          activeId: settings.activeServerId,
+        }),
+        (v) => {
+          NativePlayer.setSubsonicServers(v).catch(() => {})
+        },
+        { immediate: true, deep: true },
+      )
+      this.applyRate()
+
+      // アプリを閉じている間もネイティブ側で再生していた場合はそちらを正とする
+      try {
+        const st = await NativePlayer.getState()
+        if (st.connected && st.tracks && st.tracks.length > 0) {
+          nativeLoaded = true
+          this.queue = st.tracks
+          this.index = st.index ?? 0
+          this.isPlaying = !!st.playing
+          this.currentTime = st.position ?? 0
+          this.duration = st.duration ?? 0
+          if (this.current) this.updateCover(this.current)
+        }
+      } catch {
+        // 接続前でも queue イベントで同期される
+      }
+    },
+
+    /** Android: 現在のキューをネイティブへ送る */
+    syncNative(
+      opts: { play?: boolean; keepCurrent?: boolean; position?: number } = {},
+    ) {
+      nativeLoaded = true
+      if (this.queue.length === 0) {
+        NativePlayer.stop().catch(() => {})
+        return
+      }
+      NativePlayer.setQueue({
+        tracks: plain(this.queue),
+        index: Math.max(0, this.index),
+        position: opts.position ?? 0,
+        play: opts.play ?? this.isPlaying,
+        keepCurrent: opts.keepCurrent ?? false,
+      }).catch((e) => {
+        this.error = e?.message ?? '再生できませんでした'
+      })
+    },
+
     ensureAudio(): HTMLAudioElement {
       if (audio) return audio
       const settings = useSettingsStore()
@@ -177,6 +389,20 @@ export const usePlayerStore = defineStore('player', {
       if (tracks.length === 0) return
       const list = [...tracks]
       const shuffle = opts.shuffle ?? this.shuffle
+      if (native()) {
+        // シャッフル順はネイティブ側（今の曲 → 残りをランダム）で作る
+        this.queue = list
+        this.originalQueue = null
+        this.index = startIndex
+        this.savedPosition = 0
+        if (opts.shuffle !== undefined && opts.shuffle !== this.shuffle) {
+          this.shuffle = opts.shuffle
+          await NativePlayer.setShuffle({ enabled: opts.shuffle })
+        }
+        this.updateCover(list[startIndex]!)
+        this.syncNative({ play: true })
+        return
+      }
       if (shuffle) {
         const first = list[startIndex]!
         const rest = shuffleArray(list.filter((_, i) => i !== startIndex))
@@ -204,6 +430,10 @@ export const usePlayerStore = defineStore('player', {
       if (index < 0 || index >= this.queue.length) return
       this.index = index
       this.savedPosition = 0
+      if (native() && nativeLoaded) {
+        await NativePlayer.skipTo({ index })
+        return
+      }
       await this.loadCurrent(true)
     },
 
@@ -214,6 +444,7 @@ export const usePlayerStore = defineStore('player', {
       }
       this.queue.splice(this.index + 1, 0, ...tracks)
       this.originalQueue?.push(...tracks)
+      if (native()) this.syncNative({ keepCurrent: true })
     },
 
     addToQueue(tracks: PlayableTrack[]) {
@@ -223,6 +454,7 @@ export const usePlayerStore = defineStore('player', {
       }
       this.queue.push(...tracks)
       this.originalQueue?.push(...tracks)
+      if (native()) this.syncNative({ keepCurrent: true })
     },
 
     removeFromQueue(i: number) {
@@ -234,6 +466,7 @@ export const usePlayerStore = defineStore('player', {
       }
       if (i < this.index) {
         this.index--
+        if (native()) this.syncNative({ keepCurrent: true })
       } else if (i === this.index) {
         if (this.queue.length === 0) {
           this.stop()
@@ -241,6 +474,8 @@ export const usePlayerStore = defineStore('player', {
         }
         if (this.index >= this.queue.length) this.index = 0
         this.loadCurrent(this.isPlaying)
+      } else if (native()) {
+        this.syncNative({ keepCurrent: true })
       }
     },
 
@@ -257,6 +492,7 @@ export const usePlayerStore = defineStore('player', {
       if (!current) return
       if (!keys.has(current.key)) {
         this.index = this.queue.findIndex((t) => t.key === current.key)
+        if (native()) this.syncNative({ keepCurrent: true })
         return
       }
       if (this.queue.length === 0) {
@@ -278,6 +514,7 @@ export const usePlayerStore = defineStore('player', {
       if (this.index === from) this.index = to
       else if (from < this.index && to >= this.index) this.index--
       else if (from > this.index && to <= this.index) this.index++
+      if (native()) this.syncNative({ keepCurrent: true })
     },
 
     clearQueue() {
@@ -289,6 +526,11 @@ export const usePlayerStore = defineStore('player', {
     },
 
     toggleShuffle() {
+      if (native()) {
+        this.shuffle = !this.shuffle
+        NativePlayer.setShuffle({ enabled: this.shuffle }).catch(() => {})
+        return
+      }
       const current = this.current
       if (!this.shuffle) {
         this.originalQueue = [...this.queue]
@@ -316,6 +558,7 @@ export const usePlayerStore = defineStore('player', {
     cycleRepeat() {
       this.repeat =
         this.repeat === 'off' ? 'all' : this.repeat === 'all' ? 'one' : 'off'
+      if (native()) NativePlayer.setRepeat({ mode: this.repeat }).catch(() => {})
     },
 
     // ================= 再生 =================
@@ -328,10 +571,17 @@ export const usePlayerStore = defineStore('player', {
         return currentObjectUrl
       }
       const settings = useSettingsStore()
-      return subsonicApi.streamUrl(settings.subsonic, track.id)
+      return subsonicApi.streamUrl(settings.serverConfig(track.serverId), track.id)
     },
 
     async loadCurrent(autoplay: boolean, startAt = 0) {
+      if (native()) {
+        const t = this.current
+        if (t) this.updateCover(t)
+        this.error = ''
+        this.syncNative({ play: autoplay, position: startAt })
+        return
+      }
       const track = this.current
       const el = this.ensureAudio()
       const token = ++loadToken
@@ -369,7 +619,7 @@ export const usePlayerStore = defineStore('player', {
           this.buffering = false
         }
         if (track.source === 'subsonic') {
-          subsonicApi.scrobble(settings.subsonic, track.id, false)
+          subsonicApi.scrobble(settings.serverConfig(track.serverId), track.id, false)
         }
       } catch (e: any) {
         if (token !== loadToken) return
@@ -395,7 +645,7 @@ export const usePlayerStore = defineStore('player', {
       } else {
         const settings = useSettingsStore()
         this.coverUrl = subsonicApi.coverArtUrl(
-          settings.subsonic,
+          settings.serverConfig(track.serverId),
           track.coverId,
           512,
         )
@@ -404,6 +654,11 @@ export const usePlayerStore = defineStore('player', {
 
     async play() {
       if (!this.current) return
+      if (native()) {
+        if (!nativeLoaded) this.syncNative({ play: true, position: this.savedPosition })
+        else await NativePlayer.play()
+        return
+      }
       const el = this.ensureAudio()
       if (!el.src) {
         await this.loadCurrent(true, this.savedPosition)
@@ -417,6 +672,10 @@ export const usePlayerStore = defineStore('player', {
     },
 
     pause() {
+      if (native()) {
+        NativePlayer.pause().catch(() => {})
+        return
+      }
       audio?.pause()
     },
 
@@ -426,6 +685,15 @@ export const usePlayerStore = defineStore('player', {
     },
 
     stop() {
+      if (native()) {
+        NativePlayer.stop().catch(() => {})
+        nativeLoaded = false
+        this.isPlaying = false
+        this.buffering = false
+        this.currentTime = 0
+        if (this.queue.length === 0) this.coverUrl = null
+        return
+      }
       if (audio) {
         audio.pause()
         audio.removeAttribute('src')
@@ -448,6 +716,10 @@ export const usePlayerStore = defineStore('player', {
      */
     async next(auto = false) {
       if (this.queue.length === 0) return
+      if (native() && nativeLoaded) {
+        await NativePlayer.next()
+        return
+      }
       if (this.index < this.queue.length - 1) {
         this.index++
       } else if (this.repeat === 'all') {
@@ -470,6 +742,10 @@ export const usePlayerStore = defineStore('player', {
 
     async prev() {
       if (this.queue.length === 0) return
+      if (native() && nativeLoaded) {
+        await NativePlayer.previous()
+        return
+      }
       if ((audio?.currentTime ?? 0) > 3) {
         this.seek(0)
         return
@@ -485,6 +761,13 @@ export const usePlayerStore = defineStore('player', {
     },
 
     seek(time: number) {
+      if (native()) {
+        const t = Math.max(0, Math.min(time, this.duration || time))
+        this.currentTime = t
+        this.savedPosition = t
+        if (nativeLoaded) NativePlayer.seekTo({ position: t }).catch(() => {})
+        return
+      }
       const el = this.ensureAudio()
       const t = Math.max(0, Math.min(time, this.duration || time))
       if (el.src) el.currentTime = t
@@ -533,7 +816,7 @@ export const usePlayerStore = defineStore('player', {
       if (force || half || fourMin) {
         scrobbled = true
         const settings = useSettingsStore()
-        subsonicApi.scrobble(settings.subsonic, track.id, true)
+        subsonicApi.scrobble(settings.serverConfig(track.serverId), track.id, true)
       }
     },
 
@@ -541,6 +824,13 @@ export const usePlayerStore = defineStore('player', {
     applyRate() {
       const settings = useSettingsStore()
       const rate = normalizeRate(settings.playback.rate)
+      if (native()) {
+        NativePlayer.setRate({
+          rate,
+          preservesPitch: settings.playback.preservesPitch,
+        }).catch(() => {})
+        return
+      }
       if (!audio) return
       ;(audio as any).preservesPitch = settings.playback.preservesPitch
       ;(audio as any).webkitPreservesPitch = settings.playback.preservesPitch
@@ -573,27 +863,24 @@ export const usePlayerStore = defineStore('player', {
 
     // ================= 通知・ロック画面 =================
     async pushMediaState(force = false) {
+      // Android はネイティブ側（Media3）が通知・ロック画面を管理する
+      if (native()) return
       const track = this.current
       if (!track) return
       const now = Date.now()
       if (!force && now - lastMediaUpdate < 1000) return
       lastMediaUpdate = now
       const settings = useSettingsStore()
-      let artworkBlob: Blob | undefined
-      if (track.source === 'local' && track.coverId) {
-        artworkBlob = (await getCover(track.coverId)) ?? undefined
-      }
       await mediaControls.update({
         title: track.title,
         artist: track.artist,
         album: track.album,
         artworkUrl:
           track.source === 'subsonic' && track.coverId
-            ? subsonicApi.coverArtUrl(settings.subsonic, track.coverId, 512)
+            ? subsonicApi.coverArtUrl(settings.serverConfig(track.serverId), track.coverId, 512)
             : undefined,
         artworkBlobUrl:
           track.source === 'local' ? this.coverUrl ?? undefined : undefined,
-        artworkBlob,
         playing: !(audio?.paused ?? true),
         position: audio?.currentTime ?? 0,
         duration: this.duration,
@@ -602,7 +889,4 @@ export const usePlayerStore = defineStore('player', {
     },
   },
 
-  persist: {
-    pick: ['queue', 'originalQueue', 'index', 'shuffle', 'repeat', 'savedPosition'],
-  },
 })

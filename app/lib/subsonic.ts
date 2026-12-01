@@ -313,6 +313,31 @@ export const subsonicApi = {
     }
   },
 
+  /**
+   * 全曲を取得（search3 の空クエリをページングして取る。Navidrome などが対応）
+   */
+  async getAllSongs(
+    cfg: SubsonicConfig,
+    onProgress?: (loaded: number) => void,
+  ) {
+    const PAGE = 500
+    const all: SubsonicSong[] = []
+    for (let offset = 0; offset < 200000; offset += PAGE) {
+      const body = await request(cfg, 'search3', {
+        query: '',
+        songCount: PAGE,
+        songOffset: offset,
+        albumCount: 0,
+        artistCount: 0,
+      })
+      const songs = asArray<SubsonicSong>(body.searchResult3?.song)
+      all.push(...songs)
+      onProgress?.(all.length)
+      if (songs.length < PAGE) break
+    }
+    return all
+  },
+
   streamUrl(cfg: SubsonicConfig, id: string) {
     return buildUrl(cfg, 'stream', {
       id,
@@ -338,11 +363,23 @@ export const subsonicApi = {
   },
 }
 
+/** 使用中のサーバー（曲にサーバー ID を付けるため。app.vue で設定ストアと同期） */
+let activeServerId = ''
+export const setActiveSubsonicServer = (id: string) => {
+  activeServerId = id
+}
+
+/** 曲の key（サーバーが違えば同じ ID でも別の曲として扱う） */
+export const subsonicKey = (id: string, serverId = activeServerId) =>
+  serverId ? `subsonic:${serverId}:${id}` : `subsonic:${id}`
+
 export const subsonicSongToPlayable = (
   s: SubsonicSong | SubsonicDirectoryChild,
+  serverId = activeServerId,
 ): PlayableTrack => ({
-  key: `subsonic:${s.id}`,
+  key: subsonicKey(s.id, serverId),
   source: 'subsonic',
+  serverId: serverId || undefined,
   id: s.id,
   title: s.title,
   artist: s.artist ?? '',
@@ -353,3 +390,66 @@ export const subsonicSongToPlayable = (
   albumId: s.albumId,
   artistId: s.artistId,
 })
+
+/**
+ * Navidrome 独自 API で全曲を取得する
+ *
+ * Navidrome の Subsonic API は「アーティスト/アルバム/曲」の疑似フォルダしか返さないため、
+ * 実際のフォルダ構成（ファイルパス）は Navidrome 独自の /api/song から取る。
+ */
+export const navidromeApi = {
+  async login(cfg: SubsonicConfig) {
+    const base = normalizeServerUrl(cfg.url)
+    const res = await fetch(`${base}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: cfg.username, password: cfg.password }),
+    })
+    if (!res.ok) throw new SubsonicError(`Navidrome にログインできません（HTTP ${res.status}）`)
+    const json = await res.json()
+    if (!json?.token) throw new SubsonicError('Navidrome のログイン応答が不正です')
+    return json.token as string
+  },
+
+  async getAllSongs(
+    cfg: SubsonicConfig,
+    onProgress?: (loaded: number) => void,
+  ): Promise<SubsonicSong[]> {
+    const base = normalizeServerUrl(cfg.url)
+    const token = await this.login(cfg)
+    const PAGE = 1000
+    const all: SubsonicSong[] = []
+    for (let start = 0; start < 500000; start += PAGE) {
+      const res = await fetch(
+        `${base}/api/song?_start=${start}&_end=${start + PAGE}&_sort=title&_order=ASC`,
+        { headers: { 'x-nd-authorization': `Bearer ${token}` } },
+      )
+      if (!res.ok) throw new SubsonicError(`Navidrome API エラー（HTTP ${res.status}）`)
+      const list: any[] = await res.json()
+      for (const m of list) {
+        if (m.missing) continue
+        all.push({
+          id: m.id,
+          title: m.title,
+          album: m.album,
+          artist: m.artist,
+          track: m.trackNumber || undefined,
+          discNumber: m.discNumber || undefined,
+          year: m.year || undefined,
+          genre: m.genre || undefined,
+          coverArt: m.hasCoverArt ? `mf-${m.id}` : m.albumId ? `al-${m.albumId}` : undefined,
+          size: m.size,
+          suffix: m.suffix,
+          duration: m.duration ? Math.round(m.duration) : undefined,
+          bitRate: m.bitRate,
+          path: m.path,
+          albumId: m.albumId,
+          artistId: m.artistId,
+        })
+      }
+      onProgress?.(all.length)
+      if (list.length < PAGE) break
+    }
+    return all
+  },
+}

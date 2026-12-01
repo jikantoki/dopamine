@@ -1,103 +1,102 @@
 package xyz.enoki.dopamine;
 
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
-import android.app.Service;
-import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ServiceInfo;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.os.Build;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Bundle;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
-import android.support.v4.media.MediaMetadataCompat;
-import android.support.v4.media.session.MediaSessionCompat;
-import android.support.v4.media.session.PlaybackStateCompat;
-import android.util.Base64;
 import android.util.Log;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.app.NotificationCompat;
-import androidx.core.app.ServiceCompat;
-import androidx.core.content.ContextCompat;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.util.concurrent.ExecutorService;
+import androidx.annotation.OptIn;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.ShuffleOrder;
+import androidx.media3.session.DefaultMediaNotificationProvider;
+import androidx.media3.session.LibraryResult;
+import androidx.media3.session.MediaLibraryService;
+import androidx.media3.session.MediaSession;
+import androidx.media3.session.SessionError;
+import com.google.common.collect.ImmutableList;
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.ListenableFuture;
+import com.google.common.util.concurrent.ListeningExecutorService;
+import com.google.common.util.concurrent.MoreExecutors;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
- * 再生中はフォアグラウンドサービスとして常駐し、
- * - アプリがバックグラウンドでも WebView の再生が止められないようにする
- * - 通知・ロック画面・Bluetooth 機器の再生ボタンを MediaSession で受け取り、Web 側へ伝える
+ * 再生エンジン（ExoPlayer）＋ MediaLibrarySession
+ *
+ * - アプリ画面（WebView）からは MediaController 経由で操作する（DopaminePlayerPlugin）
+ * - 通知・ロック画面・Bluetooth ボタン・Android Auto も同じセッションを操作する
+ * - Android Auto 向けにローカルライブラリ／Subsonic のブラウズツリーと検索を提供する
  */
-public class PlaybackService extends Service {
+@OptIn(markerClass = UnstableApi.class)
+public class PlaybackService extends MediaLibraryService {
 
     private static final String TAG = "DopaminePlayback";
-    private static final String CHANNEL_ID = "dopamine_playback";
-    private static final int NOTIFICATION_ID = 1001;
+    static final String PREFS = "dopamine_player";
 
-    static final String ACTION_PLAY = "xyz.enoki.dopamine.PLAY";
-    static final String ACTION_PAUSE = "xyz.enoki.dopamine.PAUSE";
-    static final String ACTION_NEXT = "xyz.enoki.dopamine.NEXT";
-    static final String ACTION_PREV = "xyz.enoki.dopamine.PREV";
-    static final String ACTION_STOP = "xyz.enoki.dopamine.STOP";
+    // ブラウズツリーの ID
+    private static final String ROOT = "root";
+    private static final String RECENT = "recent";
+    private static final String LOCAL = "local";
+    private static final String LOCAL_ALL = "local_all";
+    private static final String FOLDER = "folder:";
+    private static final String SUBSONIC = "subsonic";
+    private static final String SS_NEWEST = "ss_newest";
+    private static final String SS_ARTISTS = "ss_artists";
+    private static final String SS_RANDOM = "ss_random";
+    private static final String SS_ALBUM = "ss_album:";
+    private static final String SS_ARTIST = "ss_artist:";
+    private static final String SEARCH = "search:";
 
-    /** Web 側から渡される曲情報と再生状態 */
-    static class MediaInfo {
-        String title = "";
-        String artist = "";
-        String album = "";
-        String artworkUrl;
-        String artworkBase64;
-        boolean playing;
-        long positionMs;
-        long durationMs;
-        float rate = 1f;
-    }
+    // Android Auto の表示スタイル指定
+    private static final String CONTENT_STYLE_SUPPORTED = "android.media.browse.CONTENT_STYLE_SUPPORTED";
+    private static final String CONTENT_STYLE_BROWSABLE_HINT = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT";
+    private static final String CONTENT_STYLE_PLAYABLE_HINT = "android.media.browse.CONTENT_STYLE_PLAYABLE_HINT";
+    private static final String CONTENT_STYLE_SINGLE_ITEM = "android.media.browse.CONTENT_STYLE_SINGLE_ITEM_HINT";
+    private static final int STYLE_LIST = 1;
+    private static final int STYLE_GRID = 2;
 
+    private ExoPlayer player;
+    private MediaLibrarySession session;
+    private LibraryStore library;
+    private SharedPreferences prefs;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ListeningExecutorService io = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2));
+
+    /** 親 ID → 子（曲）一覧。Auto で 1 曲選んだときにアルバム／フォルダ全体を再生するため */
+    private final Map<String, List<MediaItem>> childrenCache = new ConcurrentHashMap<>();
+    /** 曲 key → 親 ID */
+    private final Map<String, String> parentOf = new ConcurrentHashMap<>();
+    private final Map<String, List<MediaItem>> searchCache = new ConcurrentHashMap<>();
+
+    private int consecutiveErrors;
+
+    /** 起動中のサービス（アラームから直接操作するため） */
+    @Nullable
     private static volatile PlaybackService running;
-    private static MediaInfo pending;
-
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
-
-    private MediaSessionCompat session;
-    private MediaInfo current;
-    private Bitmap artwork;
-    private String artworkKey;
-    private boolean foreground;
-
-    // ================= 静的 API（プラグインから呼ぶ） =================
-
-    static void update(Context context, MediaInfo info) {
-        PlaybackService service = running;
-        if (service != null) {
-            service.mainHandler.post(() -> service.apply(info));
-            return;
-        }
-        // 再生が始まったときだけサービスを起動する
-        if (!info.playing) {
-            return;
-        }
-        pending = info;
-        try {
-            ContextCompat.startForegroundService(context, new Intent(context, PlaybackService.class));
-        } catch (Exception e) {
-            // Android 12 以降、バックグラウンドからは起動できない場合がある
-            Log.w(TAG, "サービスを開始できませんでした", e);
-        }
-    }
-
-    static void stop(Context context) {
-        PlaybackService service = running;
-        if (service != null) {
-            service.mainHandler.post(service::shutdown);
-        }
-    }
+    /** ウィジェットに表示中のカバー画像の URI */
+    @Nullable
+    private String widgetArtKey;
 
     // ================= ライフサイクル =================
 
@@ -105,298 +104,662 @@ public class PlaybackService extends Service {
     public void onCreate() {
         super.onCreate();
         running = this;
-        createChannel();
+        library = LibraryStore.get(this);
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
-        session = new MediaSessionCompat(this, "Dopamine");
-        session.setCallback(
-            new MediaSessionCompat.Callback() {
-                @Override
-                public void onPlay() {
-                    MediaControlsPlugin.emit("play", null);
-                }
+        AudioAttributes attrs = new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build();
+        player = new ExoPlayer.Builder(this)
+            .setAudioAttributes(attrs, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build();
 
-                @Override
-                public void onPause() {
-                    MediaControlsPlugin.emit("pause", null);
-                }
+        // 前回の再生速度・リピート・シャッフルを復元
+        float speed = prefs.getFloat("speed", 1f);
+        boolean preservePitch = prefs.getBoolean("preservePitch", true);
+        player.setPlaybackParameters(new PlaybackParameters(speed, preservePitch ? 1f : speed));
+        player.setRepeatMode(prefs.getInt("repeat", Player.REPEAT_MODE_OFF));
+        player.setShuffleModeEnabled(prefs.getBoolean("shuffle", false));
+        player.addListener(playerListener);
 
-                @Override
-                public void onSkipToNext() {
-                    MediaControlsPlugin.emit("next", null);
-                }
-
-                @Override
-                public void onSkipToPrevious() {
-                    MediaControlsPlugin.emit("prev", null);
-                }
-
-                @Override
-                public void onStop() {
-                    MediaControlsPlugin.emit("stop", null);
-                }
-
-                @Override
-                public void onSeekTo(long pos) {
-                    MediaControlsPlugin.emit("seek", pos / 1000.0);
-                }
-            }
-        );
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        MediaLibrarySession.Builder builder = new MediaLibrarySession.Builder(this, player, new LibraryCallback());
         if (launch != null) {
-            session.setSessionActivity(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE));
+            builder.setSessionActivity(
+                PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
+            );
         }
-        session.setActive(true);
-    }
+        session = builder.build();
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        // startForegroundService の後は 5 秒以内に startForeground が必要
-        MediaInfo info = pending != null ? pending : current != null ? current : new MediaInfo();
-        pending = null;
-        apply(info);
-        if (!foreground) {
-            goForeground(buildNotification());
-        }
-
-        String action = intent != null ? intent.getAction() : null;
-        if (action != null) {
-            switch (action) {
-                case ACTION_PLAY:
-                    MediaControlsPlugin.emit("play", null);
-                    break;
-                case ACTION_PAUSE:
-                    MediaControlsPlugin.emit("pause", null);
-                    break;
-                case ACTION_NEXT:
-                    MediaControlsPlugin.emit("next", null);
-                    break;
-                case ACTION_PREV:
-                    MediaControlsPlugin.emit("prev", null);
-                    break;
-                case ACTION_STOP:
-                    MediaControlsPlugin.emit("stop", null);
-                    shutdown();
-                    break;
-                default:
-                    break;
-            }
-        }
-        return START_NOT_STICKY;
-    }
-
-    @Override
-    public void onTaskRemoved(Intent rootIntent) {
-        // アプリをタスクから消したら WebView も終了するので通知を片付ける
-        shutdown();
-        super.onTaskRemoved(rootIntent);
-    }
-
-    @Override
-    public void onDestroy() {
-        running = null;
-        if (session != null) {
-            session.setActive(false);
-            session.release();
-            session = null;
-        }
-        executor.shutdownNow();
-        super.onDestroy();
+        DefaultMediaNotificationProvider provider = new DefaultMediaNotificationProvider.Builder(this).build();
+        provider.setSmallIcon(R.drawable.ic_stat_dopamine);
+        setMediaNotificationProvider(provider);
     }
 
     @Nullable
     @Override
-    public IBinder onBind(Intent intent) {
-        return null;
+    public MediaLibrarySession onGetSession(@NonNull MediaSession.ControllerInfo controllerInfo) {
+        return session;
     }
 
-    // ================= 状態の反映 =================
-
-    private void apply(MediaInfo info) {
-        if (session == null) {
-            return;
+    @Override
+    public void onDestroy() {
+        if (running == this) running = null;
+        saveQueue();
+        // サービス終了後もウィジェットは「一時停止中」で前回の曲を表示しておく
+        if (player != null) {
+            MediaMetadata m = player.getMediaMetadata();
+            PlayerWidgets.saveState(this, str(m.title), str(m.artist), false);
+            PlayerWidgets.updateAll(this);
         }
-        current = info;
-        updateArtwork(info);
-
-        MediaMetadataCompat.Builder meta = new MediaMetadataCompat.Builder()
-            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, info.title)
-            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, info.artist)
-            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, info.album);
-        if (info.durationMs > 0) {
-            meta.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, info.durationMs);
+        if (session != null) {
+            session.getPlayer().release();
+            session.release();
+            session = null;
         }
-        if (artwork != null) {
-            meta.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artwork);
-        }
-        session.setMetadata(meta.build());
+        io.shutdownNow();
+        super.onDestroy();
+    }
 
-        long actions = PlaybackStateCompat.ACTION_PLAY |
-            PlaybackStateCompat.ACTION_PAUSE |
-            PlaybackStateCompat.ACTION_PLAY_PAUSE |
-            PlaybackStateCompat.ACTION_SKIP_TO_NEXT |
-            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS |
-            PlaybackStateCompat.ACTION_SEEK_TO |
-            PlaybackStateCompat.ACTION_STOP;
-        session.setPlaybackState(
-            new PlaybackStateCompat.Builder()
-                .setActions(actions)
-                .setState(
-                    info.playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
-                    info.positionMs,
-                    info.playing ? info.rate : 0f
+    // ================= プレイヤーの監視 =================
+
+    private final Player.Listener playerListener = new Player.Listener() {
+        @Override
+        public void onEvents(@NonNull Player p, @NonNull Player.Events events) {
+            if (
+                events.containsAny(
+                    Player.EVENT_IS_PLAYING_CHANGED,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                    Player.EVENT_MEDIA_METADATA_CHANGED,
+                    Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_TIMELINE_CHANGED
                 )
-                .build()
-        );
-
-        Notification notification = buildNotification();
-        if (!foreground) {
-            goForeground(notification);
-        } else {
-            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            if (nm != null) {
-                nm.notify(NOTIFICATION_ID, notification);
+            ) {
+                updateWidgets();
             }
         }
-    }
 
-    private void goForeground(Notification notification) {
-        try {
-            int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0;
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type);
-            foreground = true;
-        } catch (Exception e) {
-            Log.w(TAG, "フォアグラウンド化に失敗しました", e);
+        @Override
+        public void onIsPlayingChanged(boolean isPlaying) {
+            if (isPlaying) consecutiveErrors = 0;
+            else saveQueue();
         }
-    }
 
-    private void shutdown() {
-        foreground = false;
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
-        stopSelf();
-    }
-
-    // ================= カバー画像 =================
-
-    private void updateArtwork(MediaInfo info) {
-        String key = info.artworkBase64 != null
-            ? "b64:" + info.artworkBase64.length() + ":" + info.artworkBase64.hashCode()
-            : info.artworkUrl != null ? info.artworkUrl : null;
-        if (key == null) {
-            artwork = null;
-            artworkKey = null;
-            return;
-        }
-        if (key.equals(artworkKey)) {
-            return;
-        }
-        artworkKey = key;
-        artwork = null;
-        if (info.artworkBase64 != null) {
-            try {
-                byte[] bytes = Base64.decode(info.artworkBase64, Base64.DEFAULT);
-                artwork = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-            } catch (Exception e) {
-                Log.w(TAG, "カバー画像を読み込めませんでした", e);
+        @Override
+        public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && player.getShuffleModeEnabled()) {
+                // キューを入れ替えたときは「今の曲 → 残りをシャッフル」にする
+                main.post(PlaybackService.this::reshuffleFromCurrent);
             }
+            saveQueue();
+        }
+
+        @Override
+        public void onShuffleModeEnabledChanged(boolean enabled) {
+            prefs.edit().putBoolean("shuffle", enabled).apply();
+            if (enabled) main.post(PlaybackService.this::reshuffleFromCurrent);
+        }
+
+        @Override
+        public void onRepeatModeChanged(int repeatMode) {
+            prefs.edit().putInt("repeat", repeatMode).apply();
+        }
+
+        @Override
+        public void onPlaybackParametersChanged(@NonNull PlaybackParameters p) {
+            prefs.edit().putFloat("speed", p.speed).putBoolean("preservePitch", Math.abs(p.pitch - 1f) < 0.001f).apply();
+        }
+
+        @Override
+        public void onPlayerError(@NonNull PlaybackException error) {
+            Log.w(TAG, "再生エラー", error);
+            consecutiveErrors++;
+            // 連続エラーでなければ次の曲へ
+            if (consecutiveErrors < 3 && player.hasNextMediaItem()) {
+                main.postDelayed(() -> {
+                    player.seekToNextMediaItem();
+                    player.prepare();
+                    player.play();
+                }, 800);
+            }
+        }
+    };
+
+    // ================= アラーム =================
+
+    /** 起動中ならそのサービス */
+    @Nullable
+    static PlaybackService runningInstance() {
+        return running;
+    }
+
+    /** アラーム：再生（メインスレッドから呼ぶ） */
+    void alarmPlay() {
+        if (player == null) return;
+        if (player.getMediaItemCount() == 0) return;
+        if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
+        if (player.getPlaybackState() == Player.STATE_ENDED) player.seekToDefaultPosition();
+        player.play();
+    }
+
+    /** アラーム：停止（一時停止） */
+    void alarmPause() {
+        if (player != null) player.pause();
+    }
+
+    /** 再開できるキューが保存されているか */
+    static boolean hasSavedQueue(android.content.Context context) {
+        String q = context.getSharedPreferences(PREFS, MODE_PRIVATE).getString("queue", "[]");
+        return q != null && q.length() > 2;
+    }
+
+    // ================= ホーム画面ウィジェット =================
+
+    @Nullable
+    private static String str(@Nullable CharSequence cs) {
+        return cs == null ? null : cs.toString();
+    }
+
+    private void updateWidgets() {
+        if (player == null) return;
+        MediaItem item = player.getCurrentMediaItem();
+        MediaMetadata m = player.getMediaMetadata();
+        boolean playing = player.isPlaying() || (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING);
+        if (item == null) {
+            PlayerWidgets.saveState(this, null, null, false);
+            if (widgetArtKey != null) {
+                widgetArtKey = null;
+                PlayerWidgets.saveArt(this, null);
+            }
+            PlayerWidgets.updateAll(this);
             return;
         }
-        final String url = info.artworkUrl;
-        executor.execute(() -> {
-            Bitmap bmp = download(url);
-            mainHandler.post(() -> {
-                if (bmp != null && url.equals(artworkKey) && current != null) {
-                    artwork = bmp;
-                    apply(current);
-                }
+        PlayerWidgets.saveState(this, str(m.title), str(m.artist), playing);
+        Uri art = m.artworkUri;
+        String key = art != null ? art.toString() : null;
+        if (key == null ? widgetArtKey == null : key.equals(widgetArtKey)) {
+            PlayerWidgets.updateAll(this);
+            return;
+        }
+        widgetArtKey = key;
+        if (art == null) {
+            PlayerWidgets.saveArt(this, null);
+            PlayerWidgets.updateAll(this);
+            return;
+        }
+        // 画像の読み込みはバックグラウンドで（それまでは前の画像のまま曲名だけ更新）
+        PlayerWidgets.updateAll(this);
+        io.execute(() -> {
+            android.graphics.Bitmap bmp = loadBitmap(art);
+            main.post(() -> {
+                if (!key.equals(widgetArtKey)) return;
+                PlayerWidgets.saveArt(this, bmp);
+                PlayerWidgets.updateAll(this);
             });
         });
     }
 
     @Nullable
-    private static Bitmap download(String url) {
-        HttpURLConnection conn = null;
+    private static android.graphics.Bitmap loadBitmap(Uri uri) {
         try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(8000);
-            try (InputStream in = conn.getInputStream()) {
-                return BitmapFactory.decodeStream(in);
+            if ("file".equals(uri.getScheme())) {
+                return android.graphics.BitmapFactory.decodeFile(uri.getPath());
             }
-        } catch (Exception e) {
-            Log.w(TAG, "カバー画像をダウンロードできませんでした", e);
-            return null;
-        } finally {
-            if (conn != null) {
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(uri.toString()).openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(10000);
+            try (java.io.InputStream in = conn.getInputStream()) {
+                return android.graphics.BitmapFactory.decodeStream(in);
+            } finally {
                 conn.disconnect();
             }
+        } catch (Exception e) {
+            Log.w(TAG, "ウィジェット用のカバー画像を読めませんでした", e);
+            return null;
         }
     }
 
-    // ================= 通知 =================
+    /** 現在の曲を先頭にしたシャッフル順を作る（曲の途中から始めても残り全曲を再生する） */
+    private void reshuffleFromCurrent() {
+        int n = player.getMediaItemCount();
+        if (n == 0 || !player.getShuffleModeEnabled()) return;
+        int current = Math.max(0, player.getCurrentMediaItemIndex());
+        List<Integer> rest = new ArrayList<>();
+        for (int i = 0; i < n; i++) if (i != current) rest.add(i);
+        Collections.shuffle(rest);
+        int[] order = new int[n];
+        order[0] = current;
+        for (int i = 0; i < rest.size(); i++) order[i + 1] = rest.get(i);
+        player.setShuffleOrder(new ShuffleOrder.DefaultShuffleOrder(order, System.nanoTime()));
+    }
 
-    private void createChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            return;
-        }
-        NotificationChannel channel = new NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.playback_channel_name),
-            NotificationManager.IMPORTANCE_LOW
-        );
-        channel.setDescription(getString(R.string.playback_channel_description));
-        channel.setShowBadge(false);
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm != null) {
-            nm.createNotificationChannel(channel);
+    /** 再開用にキューを保存（Bluetooth の再生ボタン・Android Auto の「再開」用） */
+    private void saveQueue() {
+        if (player == null) return;
+        try {
+            JSONArray arr = new JSONArray();
+            int n = Math.min(player.getMediaItemCount(), 3000);
+            for (int i = 0; i < n; i++) {
+                JSONObject t = MediaItems.trackOf(player.getMediaItemAt(i));
+                if (t != null) arr.put(t);
+            }
+            prefs
+                .edit()
+                .putString("queue", arr.toString())
+                .putInt("index", player.getCurrentMediaItemIndex())
+                .putLong("position", Math.max(0, player.getCurrentPosition()))
+                .apply();
+        } catch (Exception e) {
+            Log.w(TAG, "キューを保存できませんでした", e);
         }
     }
 
-    private PendingIntent serviceIntent(String action, int requestCode) {
-        Intent intent = new Intent(this, PlaybackService.class).setAction(action);
-        return PendingIntent.getService(this, requestCode, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    /** 使用中の Subsonic サーバー（設定が変わっても常に最新を読む） */
+    private SubsonicClient subsonic() {
+        return SubsonicClient.active(this);
     }
 
-    private Notification buildNotification() {
-        MediaInfo info = current != null ? current : new MediaInfo();
-        boolean playing = info.playing;
+    // ================= 曲の解決 =================
 
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_dopamine)
-            .setContentTitle(info.title == null || info.title.isEmpty() ? "Dopamine" : info.title)
-            .setContentText(info.artist)
-            .setSubText(info.album)
-            .setLargeIcon(artwork)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-            .setOngoing(playing)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-            .setDeleteIntent(serviceIntent(ACTION_STOP, 5))
-            .addAction(R.drawable.ic_media_prev, "前の曲", serviceIntent(ACTION_PREV, 1))
-            .addAction(
-                playing ? R.drawable.ic_media_pause : R.drawable.ic_media_play,
-                playing ? "一時停止" : "再生",
-                serviceIntent(playing ? ACTION_PAUSE : ACTION_PLAY, 2)
-            )
-            .addAction(R.drawable.ic_media_next, "次の曲", serviceIntent(ACTION_NEXT, 3))
-            .addAction(R.drawable.ic_media_close, "停止", serviceIntent(ACTION_STOP, 4))
-            .setStyle(
-                new androidx.media.app.NotificationCompat.MediaStyle()
-                    .setMediaSession(session != null ? session.getSessionToken() : null)
-                    .setShowActionsInCompactView(0, 1, 2)
-                    .setShowCancelButton(true)
-                    .setCancelButtonIntent(serviceIntent(ACTION_STOP, 6))
+    private boolean isOwnController(MediaSession.ControllerInfo controller) {
+        return getPackageName().equals(controller.getPackageName());
+    }
+
+    @Nullable
+    private JSONObject findTrack(String key) {
+        if (key.startsWith("local:")) {
+            JSONObject meta = library.find(key.substring(6));
+            return meta != null ? MediaItems.trackFromLocal(meta) : null;
+        }
+        // ブラウズ済みならキャッシュから
+        String parent = parentOf.get(key);
+        if (parent != null) {
+            List<MediaItem> siblings = childrenCache.get(parent);
+            if (siblings != null) {
+                for (MediaItem m : siblings) {
+                    if (m.mediaId.equals(key)) return MediaItems.trackOf(m);
+                }
+            }
+        }
+        if (key.startsWith("subsonic:")) {
+            // "subsonic:<サーバーID>:<曲ID>" または旧形式 "subsonic:<曲ID>"
+            String rest = key.substring(9);
+            int sep = rest.indexOf(':');
+            String serverId = sep > 0 ? rest.substring(0, sep) : null;
+            String songId = sep > 0 ? rest.substring(sep + 1) : rest;
+            try {
+                SubsonicClient client = SubsonicClient.forServer(this, serverId);
+                JSONObject song = client.song(songId);
+                if (song != null) return MediaItems.trackFromSubsonic(song, client.getServerId());
+            } catch (Exception e) {
+                Log.w(TAG, "Subsonic の曲を取得できませんでした: " + key, e);
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private MediaItem resolve(MediaItem item) {
+        JSONObject track = MediaItems.trackOf(item);
+        if (track == null) track = findTrack(item.mediaId);
+        return track != null ? MediaItems.playable(this, library, track) : null;
+    }
+
+    private List<MediaItem> resolveAll(List<MediaItem> items) {
+        List<MediaItem> result = new ArrayList<>();
+        for (MediaItem item : items) {
+            String query = item.requestMetadata.searchQuery;
+            if (query != null && item.mediaId.isEmpty()) {
+                // 音声操作「◯◯を再生」
+                for (MediaItem m : search(query)) {
+                    MediaItem r = resolve(m);
+                    if (r != null) result.add(r);
+                }
+                continue;
+            }
+            MediaItem r = resolve(item);
+            if (r != null) result.add(r);
+        }
+        return result;
+    }
+
+    // ================= ブラウズツリー =================
+
+    private static String leaf(String folder) {
+        String f = folder.endsWith("/") ? folder.substring(0, folder.length() - 1) : folder;
+        int i = f.lastIndexOf('/');
+        return i >= 0 ? f.substring(i + 1) : f;
+    }
+
+    private List<MediaItem> register(String parentId, List<MediaItem> tracks) {
+        childrenCache.put(parentId, tracks);
+        for (MediaItem m : tracks) parentOf.put(m.mediaId, parentId);
+        return tracks;
+    }
+
+    private List<MediaItem> localTracks(List<JSONObject> metas) {
+        List<MediaItem> list = new ArrayList<>();
+        for (JSONObject m : metas) {
+            JSONObject t = MediaItems.trackFromLocal(m);
+            File cover = library.coverFile(m.optString("id"));
+            MediaItem base = MediaItems.browseTrack(t);
+            if (cover.exists()) {
+                base = base.buildUpon().setMediaMetadata(MediaItems.metadata(t, Uri.fromFile(cover), true)).build();
+            }
+            list.add(base);
+        }
+        return list;
+    }
+
+    private List<MediaItem> subsonicTracks(List<JSONObject> songs) {
+        List<MediaItem> list = new ArrayList<>();
+        String serverId = subsonic().getServerId();
+        for (JSONObject s : songs) list.add(MediaItems.browseTrack(MediaItems.trackFromSubsonic(s, serverId)));
+        return list;
+    }
+
+    private List<MediaItem> albumItems(List<JSONObject> albums) {
+        List<MediaItem> list = new ArrayList<>();
+        SubsonicClient client = subsonic();
+        for (JSONObject a : albums) {
+            String cover = a.optString("coverArt");
+            list.add(
+                MediaItems.browsable(
+                    SS_ALBUM + a.optString("id"),
+                    a.optString("name"),
+                    a.optString("artist"),
+                    MediaMetadata.MEDIA_TYPE_ALBUM,
+                    cover.isEmpty() ? null : Uri.parse(client.coverUrl(cover, 300))
+                )
             );
+        }
+        return list;
+    }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE);
+    private List<MediaItem> children(String parentId) throws Exception {
+        List<MediaItem> list = new ArrayList<>();
+        switch (parentId) {
+            case ROOT:
+                list.add(MediaItems.browsable(LOCAL, "ローカル", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, null));
+                if (subsonic().isConfigured()) {
+                    String serverName = subsonic().getName();
+                    list.add(
+                        MediaItems.browsable(
+                            SUBSONIC,
+                            "Subsonic",
+                            serverName.isEmpty() ? null : serverName,
+                            MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+                            null
+                        )
+                    );
+                }
+                return list;
+            case RECENT: {
+                MediaItem current = savedCurrentItem();
+                if (current != null) list.add(current);
+                return list;
+            }
+            case LOCAL: {
+                list.add(
+                    MediaItems.browsable(LOCAL_ALL, "すべての曲", library.all().size() + "曲", MediaMetadata.MEDIA_TYPE_PLAYLIST, null)
+                );
+                for (Map.Entry<String, Integer> e : library.folders().entrySet()) {
+                    list.add(MediaItems.browsable(FOLDER + e.getKey(), leaf(e.getKey()), e.getValue() + "曲", MediaMetadata.MEDIA_TYPE_PLAYLIST, null));
+                }
+                return list;
+            }
+            case LOCAL_ALL:
+                return register(parentId, localTracks(library.inFolder(null)));
+            case SUBSONIC:
+                list.add(MediaItems.browsable(SS_NEWEST, "新着アルバム", null, MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS, null));
+                list.add(MediaItems.browsable(SS_ARTISTS, "アーティスト", null, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS, null));
+                list.add(MediaItems.browsable(SS_RANDOM, "ランダム", null, MediaMetadata.MEDIA_TYPE_PLAYLIST, null));
+                return list;
+            case SS_NEWEST:
+                return albumItems(subsonic().albumList("newest", 100));
+            case SS_ARTISTS:
+                for (JSONObject a : subsonic().artists()) {
+                    int count = a.optInt("albumCount", 0);
+                    list.add(
+                        MediaItems.browsable(
+                            SS_ARTIST + a.optString("id"),
+                            a.optString("name"),
+                            count > 0 ? count + "枚のアルバム" : null,
+                            MediaMetadata.MEDIA_TYPE_ARTIST,
+                            null
+                        )
+                    );
+                }
+                return list;
+            case SS_RANDOM:
+                return register(parentId, subsonicTracks(subsonic().randomSongs(50)));
+            default:
+                break;
+        }
+        if (parentId.startsWith(FOLDER)) {
+            return register(parentId, localTracks(library.inFolder(parentId.substring(FOLDER.length()))));
+        }
+        if (parentId.startsWith(SS_ALBUM)) {
+            return register(parentId, subsonicTracks(subsonic().albumSongs(parentId.substring(SS_ALBUM.length()))));
+        }
+        if (parentId.startsWith(SS_ARTIST)) {
+            return albumItems(subsonic().artistAlbums(parentId.substring(SS_ARTIST.length())));
+        }
+        if (parentId.startsWith(SEARCH)) {
+            List<MediaItem> cached = searchCache.get(parentId.substring(SEARCH.length()));
+            return cached != null ? cached : list;
+        }
+        throw new IllegalArgumentException("unknown parent: " + parentId);
+    }
+
+    private List<MediaItem> search(String query) {
+        List<MediaItem> results = new ArrayList<>(localTracks(library.search(query, 50)));
+        if (subsonic().isConfigured()) {
+            try {
+                results.addAll(subsonicTracks(subsonic().searchSongs(query, 50)));
+            } catch (Exception e) {
+                Log.w(TAG, "Subsonic 検索に失敗しました", e);
+            }
+        }
+        searchCache.put(query, results);
+        return register(SEARCH + query, results);
+    }
+
+    @Nullable
+    private MediaItem savedCurrentItem() {
+        try {
+            JSONArray arr = new JSONArray(prefs.getString("queue", "[]"));
+            int index = prefs.getInt("index", 0);
+            if (index < 0 || index >= arr.length()) return null;
+            return MediaItems.browseTrack(arr.getJSONObject(index));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static ImmutableList<MediaItem> page(List<MediaItem> list, int page, int pageSize) {
+        if (pageSize <= 0 || pageSize == Integer.MAX_VALUE) return ImmutableList.copyOf(list);
+        long from = (long) page * pageSize;
+        if (from >= list.size()) return ImmutableList.of();
+        return ImmutableList.copyOf(list.subList((int) from, (int) Math.min(list.size(), from + pageSize)));
+    }
+
+    // ================= セッションのコールバック =================
+
+    private final class LibraryCallback implements MediaLibrarySession.Callback {
+
+        @NonNull
+        @Override
+        public ListenableFuture<LibraryResult<MediaItem>> onGetLibraryRoot(
+            @NonNull MediaLibrarySession session,
+            @NonNull MediaSession.ControllerInfo browser,
+            @Nullable LibraryParams params
+        ) {
+            Bundle extras = new Bundle();
+            extras.putBoolean(CONTENT_STYLE_SUPPORTED, true);
+            extras.putInt(CONTENT_STYLE_BROWSABLE_HINT, STYLE_LIST);
+            extras.putInt(CONTENT_STYLE_PLAYABLE_HINT, STYLE_LIST);
+            LibraryParams resultParams = new LibraryParams.Builder().setExtras(extras).build();
+            // 「最近再生した曲」の問い合わせ（Bluetooth 接続時のおすすめ表示など）
+            String rootId = params != null && params.isRecent && savedCurrentItem() != null ? RECENT : ROOT;
+            MediaItem root = MediaItems.browsable(rootId, "Dopamine", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, null);
+            return Futures.immediateFuture(LibraryResult.ofItem(root, resultParams));
         }
 
-        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        if (launch != null) {
-            launch.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            builder.setContentIntent(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE));
+        @NonNull
+        @Override
+        public ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> onGetChildren(
+            @NonNull MediaLibrarySession session,
+            @NonNull MediaSession.ControllerInfo browser,
+            @NonNull String parentId,
+            int page,
+            int pageSize,
+            @Nullable LibraryParams params
+        ) {
+            return io.submit(() -> {
+                try {
+                    List<MediaItem> list = children(parentId);
+                    LibraryParams out = params;
+                    if (parentId.equals(SS_NEWEST) || parentId.startsWith(SS_ARTIST)) {
+                        // アルバム一覧はグリッド表示
+                        Bundle extras = new Bundle();
+                        extras.putInt(CONTENT_STYLE_BROWSABLE_HINT, STYLE_GRID);
+                        out = new LibraryParams.Builder().setExtras(extras).build();
+                    }
+                    return LibraryResult.ofItemList(page(list, page, pageSize), out);
+                } catch (Exception e) {
+                    Log.w(TAG, "一覧を取得できませんでした: " + parentId, e);
+                    return LibraryResult.ofError(SessionError.ERROR_IO);
+                }
+            });
         }
-        return builder.build();
+
+        @NonNull
+        @Override
+        public ListenableFuture<LibraryResult<MediaItem>> onGetItem(
+            @NonNull MediaLibrarySession session,
+            @NonNull MediaSession.ControllerInfo browser,
+            @NonNull String mediaId
+        ) {
+            return io.submit(() -> {
+                JSONObject track = findTrack(mediaId);
+                if (track != null) return LibraryResult.ofItem(MediaItems.browseTrack(track), null);
+                return LibraryResult.ofError(SessionError.ERROR_BAD_VALUE);
+            });
+        }
+
+        @NonNull
+        @Override
+        public ListenableFuture<LibraryResult<Void>> onSearch(
+            @NonNull MediaLibrarySession session,
+            @NonNull MediaSession.ControllerInfo browser,
+            @NonNull String query,
+            @Nullable LibraryParams params
+        ) {
+            io.execute(() -> {
+                List<MediaItem> results = search(query);
+                session.notifySearchResultChanged(browser, query, results.size(), params);
+            });
+            return Futures.immediateFuture(LibraryResult.ofVoid());
+        }
+
+        @NonNull
+        @Override
+        public ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> onGetSearchResult(
+            @NonNull MediaLibrarySession session,
+            @NonNull MediaSession.ControllerInfo browser,
+            @NonNull String query,
+            int page,
+            int pageSize,
+            @Nullable LibraryParams params
+        ) {
+            return io.submit(() -> {
+                List<MediaItem> results = searchCache.get(query);
+                if (results == null) results = search(query);
+                return LibraryResult.ofItemList(page(results, page, pageSize), params);
+            });
+        }
+
+        @NonNull
+        @Override
+        public ListenableFuture<List<MediaItem>> onAddMediaItems(
+            @NonNull MediaSession mediaSession,
+            @NonNull MediaSession.ControllerInfo controller,
+            @NonNull List<MediaItem> mediaItems
+        ) {
+            return io.submit(() -> resolveAll(mediaItems));
+        }
+
+        @NonNull
+        @Override
+        public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onSetMediaItems(
+            @NonNull MediaSession mediaSession,
+            @NonNull MediaSession.ControllerInfo controller,
+            @NonNull List<MediaItem> mediaItems,
+            int startIndex,
+            long startPositionMs
+        ) {
+            return io.submit(() -> {
+                // Auto などで 1 曲だけ選ばれたら、そのアルバム／フォルダ全体をキューにする
+                if (mediaItems.size() == 1 && !isOwnController(controller)) {
+                    String key = mediaItems.get(0).mediaId;
+                    String parent = parentOf.get(key);
+                    List<MediaItem> siblings = parent != null ? childrenCache.get(parent) : null;
+                    if (siblings != null) {
+                        List<MediaItem> resolved = new ArrayList<>();
+                        int start = 0;
+                        for (MediaItem m : siblings) {
+                            MediaItem r = resolve(m);
+                            if (r == null) continue;
+                            if (m.mediaId.equals(key)) start = resolved.size();
+                            resolved.add(r);
+                        }
+                        if (!resolved.isEmpty()) {
+                            return new MediaSession.MediaItemsWithStartPosition(resolved, start, startPositionMs);
+                        }
+                    }
+                }
+                List<MediaItem> resolved = new ArrayList<>();
+                int start = startIndex;
+                for (int i = 0; i < mediaItems.size(); i++) {
+                    MediaItem item = mediaItems.get(i);
+                    if (item.requestMetadata.searchQuery != null && item.mediaId.isEmpty()) {
+                        resolved.addAll(resolveAll(Collections.singletonList(item)));
+                        continue;
+                    }
+                    MediaItem r = resolve(item);
+                    if (r == null) {
+                        if (i < startIndex) start--;
+                        continue;
+                    }
+                    resolved.add(r);
+                }
+                if (start != C.INDEX_UNSET) start = Math.max(0, Math.min(start, resolved.size() - 1));
+                return new MediaSession.MediaItemsWithStartPosition(resolved, start, startPositionMs);
+            });
+        }
+
+        @NonNull
+        @Override
+        public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(
+            @NonNull MediaSession mediaSession,
+            @NonNull MediaSession.ControllerInfo controller,
+            boolean isForPlayback
+        ) {
+            return io.submit(() -> {
+                JSONArray arr = new JSONArray(prefs.getString("queue", "[]"));
+                List<MediaItem> items = new ArrayList<>();
+                int index = prefs.getInt("index", 0);
+                int start = 0;
+                for (int i = 0; i < arr.length(); i++) {
+                    MediaItem m = MediaItems.playable(PlaybackService.this, library, arr.getJSONObject(i));
+                    if (m == null) continue;
+                    if (i == index) start = items.size();
+                    items.add(m);
+                }
+                if (items.isEmpty()) throw new IllegalStateException("再開できるキューがありません");
+                return new MediaSession.MediaItemsWithStartPosition(items, start, prefs.getLong("position", 0));
+            });
+        }
     }
 }

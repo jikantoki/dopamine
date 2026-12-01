@@ -25,10 +25,34 @@ v-dialog(
       v-alert(type="success" variant="tonal" density="compact")
         | {{ result.imported }} 曲を取り込みました
       p.mt-2(v-if="result.skipped") 音声ではないファイル {{ result.skipped }} 件はスキップしました。
+      p.mt-2(v-if="result.duplicates") 取り込み済みの {{ result.duplicates }} 曲はスキップしました。
       p.mt-2.text-error(v-if="result.errors.length")
         | 取り込みに失敗: {{ result.errors.slice(0, 5).join(', ') }}{{ result.errors.length > 5 ? ` ほか${result.errors.length - 5}件` : '' }}
 
-    //- ファイル選択
+    //- ファイル選択（Android：システムのファイル選択画面）
+    v-card-text(v-else-if="nativeMode")
+      v-combobox(
+        v-model="folderName"
+        :items="library.folders.map((f) => f.name)"
+        label="保存先フォルダ名（ファイルを選ぶ場合）"
+        prepend-inner-icon="mdi-folder-outline"
+        variant="outlined"
+        hide-details
+      )
+      .pickers.mt-4
+        button.picker(type="button" v-ripple @click="runNative('files')")
+          v-icon(size="32") mdi-file-music-outline
+          span ファイルを選択
+          small 上のフォルダ名でまとめます
+        button.picker(type="button" v-ripple @click="runNative('folder')")
+          v-icon(size="32") mdi-folder-music-outline
+          span フォルダを選択
+          small 中のフォルダ構成ごと
+      p.text-error.text-body-2.mt-3(v-if="nativeError") {{ nativeError }}
+      p.note
+        | ファイルはコピーせず、元の場所から再生します（容量を使いません）。元のファイルを移動・削除すると再生できなくなります。たくさんの曲はフォルダ単位で取り込むのがおすすめです。
+
+    //- ファイル選択（Web）
     v-card-text(v-else)
       .pickers
         button.picker(type="button" v-ripple @click="fileInput?.click()")
@@ -91,6 +115,8 @@ v-dialog(
       template(v-if="result")
         v-btn(variant="text" @click="reset") 続けて取り込む
         v-btn(color="primary" variant="flat" @click="close") 閉じる
+      template(v-else-if="nativeMode")
+        v-btn(variant="text" :disabled="library.importing" @click="close") 閉じる
       template(v-else)
         v-btn(variant="text" :disabled="library.importing" @click="close") キャンセル
         v-btn(
@@ -111,6 +137,7 @@ import {
   isAudioFile,
 } from '@/lib/importer'
 import { requestPersistentStorage } from '@/lib/localDb'
+import { useNativeLibrary } from '@/lib/native'
 import { useLibraryStore } from '@/stores/library'
 
 const props = defineProps<{
@@ -131,7 +158,36 @@ const pending = ref<File[]>([])
 const fromFolder = ref(false)
 const keepStructure = ref(true)
 const folderName = ref('')
-const result = ref<{ imported: number; skipped: number; errors: string[] } | null>(null)
+const result = ref<{
+  imported: number
+  skipped: number
+  duplicates?: number
+  errors: string[]
+} | null>(null)
+
+/** Android はシステムのファイル選択画面（SAF）で取り込む */
+const nativeMode = useNativeLibrary()
+const nativeError = ref('')
+
+const runNative = async (mode: 'files' | 'folder') => {
+  nativeError.value = ''
+  try {
+    const r = await library.importNative(
+      mode,
+      (folderName.value || '').trim() || DEFAULT_FOLDER,
+    )
+    if (!r) return
+    result.value = {
+      imported: r.imported.length,
+      skipped: r.skipped,
+      duplicates: r.duplicates,
+      errors: r.errors,
+    }
+    emit('done', r.imported.length)
+  } catch (e: any) {
+    nativeError.value = `取り込みに失敗しました: ${e?.message ?? e}`
+  }
+}
 
 /** Android の WebView はフォルダ選択に対応していないので Web のみ表示 */
 const folderPickSupported = computed(
@@ -182,6 +238,7 @@ const runImport = async () => {
 const reset = () => {
   result.value = null
   pending.value = []
+  nativeError.value = ''
 }
 
 const close = () => {

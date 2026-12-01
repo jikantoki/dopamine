@@ -16,7 +16,7 @@
           span Subsonic API 互換サーバー（Navidrome など）のストリーミング再生。アルバム・アーティスト・フォルダ・ランダムで閲覧
         li
           v-icon mdi-folder-music-outline
-          span 端末の音楽ファイルを取り込んでフォルダごとに整理（Web 版はフォルダ構成ごと取り込み可）
+          span 端末の音楽ファイルを取り込んでフォルダごとに整理（フォルダ構成ごと取り込み可）
         li
           v-icon mdi-magnify
           span ファイル名・タイトル・アーティスト名・アルバム名で横断検索（ID3 などのタグに対応）
@@ -25,7 +25,7 @@
           span 再生速度を 0.5〜4.0 倍の範囲で 0.05 刻みに変更（ピッチ補正つき）
         li
           v-icon mdi-cellphone-play
-          span Android では通知・ロック画面から操作でき、バックグラウンドでも再生が続きます
+          span Android では通知・ロック画面・Bluetooth・Android Auto から操作でき、バックグラウンドでも再生が続きます
 
       p.section-title 動作環境
       p.text-body-2.px-2 {{ platformLabel }}
@@ -43,7 +43,7 @@ useHead({ title: 'Dopamine について | Dopamine' })
 const settings = useSettingsStore()
 const ui = useUiStore()
 const router = useRouter()
-const version = '1.0.0'
+const version = '1.5.0'
 
 const platformLabel = computed(() => {
   const p = Capacitor.getPlatform()

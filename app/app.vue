@@ -29,6 +29,9 @@ import BottomNav from '@/components/common/BottomNav.vue'
 import MiniPlayer from '@/components/player/MiniPlayer.vue'
 import NowPlaying from '@/components/player/NowPlaying.vue'
 import PlayerSheets from '@/components/player/PlayerSheets.vue'
+import { setKeepScreenOn } from '@/lib/keepAwake'
+import { setActiveSubsonicServer } from '@/lib/subsonic'
+import { useAlarmStore } from '@/stores/alarms'
 import { useLibraryStore } from '@/stores/library'
 import { usePlayerStore } from '@/stores/player'
 import { useSettingsStore } from '@/stores/settings'
@@ -38,10 +41,23 @@ const settings = useSettingsStore()
 const library = useLibraryStore()
 const player = usePlayerStore()
 const ui = useUiStore()
+const alarms = useAlarmStore()
 const theme = useTheme()
 const router = useRouter()
 
 const splashScreen = ref(true)
+
+// Subsonic サーバー（以前の版の 1 台だけの設定を一覧へ移す）
+settings.migrateServers()
+watch(
+  () => settings.activeServerId,
+  (id) => setActiveSubsonicServer(id),
+  { immediate: true },
+)
+
+// 前回のキューを復元して、以降の変更を保存する
+player.restore()
+player.startPersist()
 
 const snackbarOffset = computed(() => (player.current ? '140px' : '72px'))
 
@@ -82,6 +98,15 @@ const detectAndroid15 = () => {
 }
 
 watch(() => settings.developerOptions.statusBarNotch, detectAndroid15)
+
+/** 画面の常時点灯（常に／再生中のみ） */
+watch(
+  () => [settings.display.keepScreenOn, player.isPlaying] as const,
+  ([mode, playing]) => {
+    setKeepScreenOn(mode === 'always' || (mode === 'playing' && playing))
+  },
+  { immediate: true },
+)
 
 /** Web 用のキーボードショートカット */
 const onKeydown = (e: KeyboardEvent) => {
@@ -141,9 +166,13 @@ onMounted(async () => {
     })
   }
 
+  // Android はネイティブ再生エンジン（バックグラウンド再生・Android Auto 対応）に接続
+  player.initNative()
+  // アラーム・タイマー
+  alarms.init()
   await library.load()
   // 前回のキューを復元（自動再生はしない）
-  if (player.current) {
+  if (player.current && !player.isPlaying) {
     player.updateCover(player.current)
     player.currentTime = player.savedPosition
     player.duration = player.current.duration ?? 0
@@ -266,6 +295,14 @@ body,
 button {
   font: inherit;
   cursor: pointer;
+}
+
+/** 自作ボタンのブラウザ標準スタイルを消す（Vuetify のボタンには影響させない） */
+button:not(.v-btn) {
+  border: none;
+  background: none;
+  color: inherit;
+  padding: 0;
 }
 
 /** 設定画面系の共通スタイル */

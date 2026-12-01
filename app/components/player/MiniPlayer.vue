@@ -4,6 +4,7 @@
   CoverArt(
     :source="player.current.source"
     :cover-id="player.current.coverId"
+    :server-id="player.current.serverId"
     :size="44"
     :request-size="120"
   )

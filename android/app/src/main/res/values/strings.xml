@@ -4,6 +4,13 @@
     <string name="title_activity_main">Dopamine</string>
     <string name="package_name">xyz.enoki.dopamine</string>
     <string name="custom_url_scheme">xyz.enoki.dopamine</string>
-    <string name="playback_channel_name">再生中の曲</string>
-    <string name="playback_channel_description">再生コントロールを通知に表示します</string>
+    <string name="widget_2x2_label">Dopamine プレイヤー</string>
+    <string name="widget_4x1_label">Dopamine ミニプレイヤー</string>
+    <string name="widget_2x2_description">カバー画像つきの再生コントロール（2×2）</string>
+    <string name="widget_4x1_description">横長の再生コントロール（1×4）</string>
+    <string name="widget_idle">タップして曲を選ぶ</string>
+    <string name="widget_play">再生</string>
+    <string name="widget_pause">一時停止</string>
+    <string name="widget_prev">前の曲</string>
+    <string name="widget_next">次の曲</string>
 </resources>

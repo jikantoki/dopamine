@@ -4,7 +4,7 @@
     :title="dir?.name ?? 'フォルダ'"
     :subtitle="dir ? `${folders.length}フォルダ ・ ${tracks.length}曲` : undefined"
     back
-    fallback="/subsonic?tab=folders"
+    fallback="/?source=subsonic&tab=folders"
   )
   .page-body
     .page-narrow
@@ -71,7 +71,7 @@ useHead({ title: computed(() => `${dir.value?.name ?? 'フォルダ'} | Dopamine
 
 const folders = computed(() => (dir.value?.child ?? []).filter((c) => c.isDir))
 const tracks = computed(() =>
-  (dir.value?.child ?? []).filter((c) => !c.isDir).map(subsonicSongToPlayable),
+  (dir.value?.child ?? []).filter((c) => !c.isDir).map((s) => subsonicSongToPlayable(s)),
 )
 
 const load = async () => {

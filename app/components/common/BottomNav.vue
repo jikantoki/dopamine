@@ -26,14 +26,10 @@ const items = [
     path: '/',
     icon: 'mdi-music-box-multiple',
     iconOutline: 'mdi-music-box-multiple-outline',
-    active: () => path.value === '/' || path.value.startsWith('/folder'),
-  },
-  {
-    label: 'Subsonic',
-    path: '/subsonic',
-    icon: 'mdi-server-network',
-    iconOutline: 'mdi-server-network-outline',
-    active: () => path.value.startsWith('/subsonic'),
+    active: () =>
+      path.value === '/' ||
+      path.value.startsWith('/folder') ||
+      path.value.startsWith('/subsonic'),
   },
   {
     label: '検索',

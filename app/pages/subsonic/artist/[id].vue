@@ -4,7 +4,7 @@
     :title="artist?.name ?? 'アーティスト'"
     :subtitle="artist ? `${artist.album?.length ?? 0}枚のアルバム` : undefined"
     back
-    fallback="/subsonic?tab=artists"
+    fallback="/?source=subsonic&tab=artists"
   )
     v-btn(
       v-if="artist?.album?.length"
@@ -74,7 +74,7 @@ const shuffleAll = async () => {
       ),
     )
     const tracks = albums.flatMap((a) =>
-      (a.song ?? []).map(subsonicSongToPlayable),
+      (a.song ?? []).map((s) => subsonicSongToPlayable(s)),
     )
     await player.shufflePlay(tracks)
   } catch (e: any) {

@@ -4,7 +4,7 @@
     :title="album?.name ?? 'アルバム'"
     :subtitle="album?.artist"
     back
-    fallback="/subsonic"
+    fallback="/?source=subsonic"
   )
   .page-body
     .page-narrow
@@ -80,7 +80,7 @@ const error = ref('')
 useHead({ title: computed(() => `${album.value?.name ?? 'アルバム'} | Dopamine`) })
 
 const tracks = computed(() =>
-  (album.value?.song ?? []).map(subsonicSongToPlayable),
+  (album.value?.song ?? []).map((s) => subsonicSongToPlayable(s)),
 )
 
 const load = async () => {

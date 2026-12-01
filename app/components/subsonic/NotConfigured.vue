@@ -8,6 +8,6 @@
     size="large"
     rounded="pill"
     prepend-icon="mdi-cog-outline"
-    @click="$router.push('/settings/subsonic')"
+    @click="$router.push('/settings/subsonic-server')"
   ) サーバーを設定する
 </template>

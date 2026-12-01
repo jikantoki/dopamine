@@ -23,6 +23,8 @@ const props = withDefaults(
   defineProps<{
     source?: TrackSource
     coverId?: string
+    /** Subsonic: 曲が属するサーバー（省略時は使用中のサーバー） */
+    serverId?: string
     /** 直接 URL を指定する場合 */
     src?: string | null
     size?: number | string
@@ -34,6 +36,7 @@ const props = withDefaults(
   {
     source: 'local',
     coverId: undefined,
+    serverId: undefined,
     src: undefined,
     size: 48,
     radius: '8px',
@@ -66,7 +69,7 @@ const resolve = async () => {
   }
   if (props.source === 'subsonic') {
     url.value = subsonicApi.coverArtUrl(
-      settings.subsonic,
+      settings.serverConfig(props.serverId),
       props.coverId,
       props.requestSize,
     )
@@ -77,7 +80,7 @@ const resolve = async () => {
   if (props.coverId === id) url.value = u
 }
 
-watch(() => [props.source, props.coverId, props.src], resolve, {
+watch(() => [props.source, props.coverId, props.src, props.serverId, settings.activeServerId], resolve, {
   immediate: true,
 })
 </script>

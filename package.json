@@ -1,6 +1,6 @@
 {
   "name": "dopamine",
-  "version": "1.0.0",
+  "version": "1.5.0",
   "description": "Dopamine - Subsonic & ローカル対応オーディオプレイヤー (Nuxt 4 + Capacitor)",
   "private": true,
   "type": "module",
@@ -19,6 +19,7 @@
   "dependencies": {
     "@capacitor/android": "^8.6.0",
     "@capacitor/app": "^8.0.1",
+    "@capacitor/browser": "^8.0.5",
     "@capacitor/core": "^8.1.0",
     "@capacitor/status-bar": "^8.0.1",
     "@mdi/font": "^7.4.47",
@@ -35,6 +36,7 @@
     "@nuxt/eslint": "^1.15.1",
     "nuxt": "^4.3.1",
     "pug": "^3.0.3",
-    "sass-embedded": "^1.97.3"
+    "sass-embedded": "^1.97.3",
+    "typescript": "^7.0.2"
   }
 }

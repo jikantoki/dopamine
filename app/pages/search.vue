@@ -89,13 +89,13 @@
               )
                 CoverArt(source="subsonic" :cover-id="a.coverArt" :size="56" radius="50%" :request-size="120" icon="mdi-account-music")
                 span {{ a.name }}
-          template(v-if="subsonicResult.album.length")
-            p.section-title アルバム
-            AlbumGrid(:albums="subsonicResult.album")
           p.section-title 曲
           TrackList(:tracks="subsonicTracks")
             template(#empty)
               p.text-center.text-medium-emphasis.pa-8 一致する曲はありません
+          template(v-if="subsonicResult.album.length")
+            p.section-title アルバム
+            AlbumGrid(:albums="subsonicResult.album")
 </template>
 
 <script setup lang="ts">
@@ -184,7 +184,7 @@ const subsonicResult = ref<Awaited<
   ReturnType<typeof subsonicApi.search3>
 > | null>(null)
 const subsonicTracks = computed(() =>
-  (subsonicResult.value?.song ?? []).map(subsonicSongToPlayable),
+  (subsonicResult.value?.song ?? []).map((s) => subsonicSongToPlayable(s)),
 )
 
 let searchSeq = 0

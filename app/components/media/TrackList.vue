@@ -12,6 +12,7 @@
         v-if="showCover"
         :source="t.source"
         :cover-id="t.coverId"
+        :server-id="t.serverId"
         :size="44"
         :request-size="120"
       )
@@ -42,7 +43,7 @@
         v-list-item(prepend-icon="mdi-playlist-play" title="次に再生" @click="player.playNext([t]); toast('次に再生します')")
         v-list-item(prepend-icon="mdi-playlist-plus" title="キューに追加" @click="player.addToQueue([t]); toast('キューに追加しました')")
         v-list-item(
-          v-if="t.source === 'subsonic' && t.albumId"
+          v-if="t.source === 'subsonic' && t.albumId && (!t.serverId || t.serverId === settings.activeServerId)"
           prepend-icon="mdi-album"
           title="アルバムを開く"
           @click="$router.push(`/subsonic/album/${t.albumId}`)"
@@ -66,6 +67,7 @@ import CoverArt from '@/components/media/CoverArt.vue'
 import { SEARCH_FIELD_LABELS, type SearchField } from '@/lib/search'
 import type { PlayableTrack } from '@/lib/types'
 import { usePlayerStore } from '@/stores/player'
+import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 
 const props = withDefaults(
@@ -77,6 +79,8 @@ const props = withDefaults(
     showFolderLink?: boolean
     editable?: boolean
     highlights?: Record<string, SearchField[]>
+    /** 再生するときのキュー（tracks が一部だけ表示している場合に全体を渡す） */
+    playList?: PlayableTrack[]
   }>(),
   {
     showCover: true,
@@ -85,6 +89,7 @@ const props = withDefaults(
     showFolderLink: false,
     editable: false,
     highlights: undefined,
+    playList: undefined,
   },
 )
 
@@ -94,6 +99,7 @@ defineEmits<{
 }>()
 
 const player = usePlayerStore()
+const settings = useSettingsStore()
 
 const subtitleOf = (t: PlayableTrack) => {
   const parts = [t.artist || 'アーティスト不明']
@@ -106,7 +112,7 @@ const subtitleOf = (t: PlayableTrack) => {
 }
 
 const onPlay = (i: number) => {
-  player.playList(props.tracks, i)
+  player.playList(props.playList ?? props.tracks, i)
 }
 
 const ui = useUiStore()

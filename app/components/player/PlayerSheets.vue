@@ -39,7 +39,7 @@ v-bottom-sheet(v-model="player.queueOpen" max-width="640" scrollable)
         @click="player.playAt(i)"
       )
         span.idx {{ i + 1 }}
-        CoverArt(:source="t.source" :cover-id="t.coverId" :size="40" :request-size="100")
+        CoverArt(:source="t.source" :cover-id="t.coverId" :server-id="t.serverId" :size="40" :request-size="100")
         .body
           p.t {{ t.title }}
           p.s {{ t.artist || 'アーティスト不明' }}

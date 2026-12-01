@@ -102,7 +102,7 @@
   v-dialog(v-model="removeDialog" max-width="420")
     v-card(rounded="xl")
       v-card-title.font-weight-black 曲を削除しますか？
-      v-card-text 「{{ targetTrack?.title }}」をライブラリから削除します。アプリ内にコピーしたファイルも消えます（取り込み元のファイルは残ります）。
+      v-card-text 「{{ targetTrack?.title }}」をライブラリから削除します（取り込み元のファイルは削除されません）。
       v-card-actions
         v-spacer
         v-btn(variant="text" @click="removeDialog = false") キャンセル

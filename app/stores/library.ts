@@ -7,6 +7,12 @@ import {
   updateTrackMeta,
 } from '@/lib/localDb'
 import { importFiles, type ImportProgress } from '@/lib/importer'
+import {
+  NativeLibrary,
+  nativeFileUrl,
+  useNativeLibrary,
+  type NativeImportResult,
+} from '@/lib/native'
 import { localTrackToPlayable, type LocalTrackMeta } from '@/lib/types'
 import { useSettingsStore } from './settings'
 
@@ -55,6 +61,8 @@ export const useLibraryStore = defineStore('library', {
     loaded: false,
     importing: false,
     importProgress: null as ImportProgress | null,
+    /** Android: カバー画像の保存先 */
+    nativeCoversDir: '',
   }),
   getters: {
     folders(state): FolderSummary[] {
@@ -81,7 +89,13 @@ export const useLibraryStore = defineStore('library', {
     async load(force = false) {
       if (this.loaded && !force) return
       try {
-        this.tracks = await getAllTracks()
+        if (useNativeLibrary()) {
+          const r = await NativeLibrary.list()
+          this.nativeCoversDir = r.coversDir
+          this.tracks = r.tracks
+        } else {
+          this.tracks = await getAllTracks()
+        }
       } catch (e) {
         console.error('[library] 読み込み失敗', e)
         this.tracks = []
@@ -114,7 +128,49 @@ export const useLibraryStore = defineStore('library', {
       }
     },
 
+    /**
+     * Android: システムのファイル選択画面から取り込む（ファイルはコピーせず参照する）
+     * @param mode files = ファイルを選んで folder の名前でまとめる / folder = フォルダ構成ごと
+     */
+    async importNative(mode: 'files' | 'folder', folder: string) {
+      this.importing = true
+      this.importProgress = { done: 0, total: 0, current: '', errors: [] }
+      const handle = await NativeLibrary.addListener('importProgress', (p) => {
+        this.importProgress = { ...p, errors: [] }
+      })
+      try {
+        let result: NativeImportResult
+        try {
+          result =
+            mode === 'folder'
+              ? await NativeLibrary.pickFolder()
+              : await NativeLibrary.pickFiles({ folder })
+        } catch (e: any) {
+          if (e?.code === 'CANCELED' || /cancel/i.test(e?.message ?? '')) {
+            return null
+          }
+          throw e
+        }
+        this.tracks.push(...result.tracks)
+        return {
+          imported: result.tracks,
+          skipped: result.skipped,
+          duplicates: result.duplicates,
+          errors: result.errors,
+        }
+      } finally {
+        handle.remove()
+        this.importing = false
+      }
+    },
+
     async remove(ids: string[]) {
+      if (useNativeLibrary()) {
+        await NativeLibrary.remove({ ids })
+        const set = new Set(ids)
+        this.tracks = this.tracks.filter((t) => !set.has(t.id))
+        return
+      }
       await deleteTracks(ids)
       const set = new Set(ids)
       this.tracks = this.tracks.filter((t) => !set.has(t.id))
@@ -135,12 +191,20 @@ export const useLibraryStore = defineStore('library', {
       const name = folder.trim()
       if (!name) return
       const set = new Set(ids)
+      const changed: LocalTrackMeta[] = []
       for (const t of this.tracks) {
         if (set.has(t.id)) {
           t.folder = name
-          await updateTrackMeta({ ...t })
+          changed.push(t)
         }
       }
+      if (useNativeLibrary()) {
+        await NativeLibrary.update({
+          tracks: changed.map((t) => ({ id: t.id, folder: t.folder })),
+        })
+        return
+      }
+      for (const t of changed) await updateTrackMeta({ ...t })
     },
 
     async renameFolder(from: string, to: string) {
@@ -156,11 +220,16 @@ export const useLibraryStore = defineStore('library', {
       if (!t || !Number.isFinite(duration)) return
       if (t.duration && Math.abs(t.duration - duration) < 1) return
       t.duration = duration
+      if (useNativeLibrary()) {
+        await NativeLibrary.update({ tracks: [{ id, duration }] })
+        return
+      }
       await updateTrackMeta({ ...t })
     },
 
     async clearAll() {
-      await clearLibrary()
+      if (useNativeLibrary()) await NativeLibrary.clear()
+      else await clearLibrary()
       this.tracks = []
       for (const url of coverUrlCache.values()) URL.revokeObjectURL(url)
       coverUrlCache.clear()
@@ -168,6 +237,12 @@ export const useLibraryStore = defineStore('library', {
 
     /** ローカル曲のカバー画像 URL（無ければ null） */
     async coverUrl(id: string): Promise<string | null> {
+      if (useNativeLibrary()) {
+        if (!this.nativeCoversDir) await this.load()
+        return this.nativeCoversDir
+          ? nativeFileUrl(`${this.nativeCoversDir}/${id}.jpg`)
+          : null
+      }
       const cached = coverUrlCache.get(id)
       if (cached) return cached
       let pending = coverPending.get(id)
