@@ -59,6 +59,13 @@ watch(
 player.restore()
 player.startPersist()
 
+// イコライザの設定を再生エンジンへ
+watch(
+  () => settings.equalizer,
+  () => player.applyEqualizer(),
+  { deep: true },
+)
+
 const snackbarOffset = computed(() => (player.current ? '140px' : '72px'))
 
 const applyTheme = (mode: 'system' | 'light' | 'dark') => {
@@ -167,7 +174,7 @@ onMounted(async () => {
   }
 
   // Android はネイティブ再生エンジン（バックグラウンド再生・Android Auto 対応）に接続
-  player.initNative()
+  player.initNative().then(() => player.applyEqualizer())
   // アラーム・タイマー
   alarms.init()
   await library.load()

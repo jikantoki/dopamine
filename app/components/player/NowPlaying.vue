@@ -16,13 +16,16 @@ v-dialog(
       //- 下にスワイプで閉じられることを示すつまみ
       .grabber(aria-hidden="true")
       header.np-header
-        v-btn(icon="mdi-chevron-down" variant="text" aria-label="閉じる" @click="player.nowPlayingOpen = false")
+        .np-header-side
+          v-btn(icon="mdi-chevron-down" variant="text" aria-label="閉じる" @click="player.nowPlayingOpen = false")
         .np-header-title
           p.label 再生中
           p.source
             v-icon(size="14") {{ track.source === 'subsonic' ? 'mdi-server-network' : 'mdi-folder-music-outline' }}
             span {{ track.source === 'subsonic' ? 'Subsonic' : (track.folder || 'ローカル') }}
-        v-btn(icon="mdi-playlist-music" variant="text" aria-label="再生キュー" @click="player.queueOpen = true")
+        .np-header-side.right
+          v-btn(icon="mdi-microphone-variant" variant="text" aria-label="歌詞・曲の詳細" @click="openDetail")
+          v-btn(icon="mdi-playlist-music" variant="text" aria-label="再生キュー" @click="player.queueOpen = true")
 
       .np-cover
         CoverArt(
@@ -87,9 +90,18 @@ v-dialog(
 
       .np-sub-controls
         v-btn(icon="mdi-rewind-10" variant="text" aria-label="10秒戻る" @click="player.seekBy(-10)")
-        button.speed-btn(type="button" @click="player.speedOpen = true")
-          v-icon(size="18") mdi-speedometer
-          span {{ formatRate(settings.playback.rate) }}
+        .speed-group
+          button.speed-btn(type="button" @click="openSheet('speed')")
+            v-icon(size="18") mdi-speedometer
+            span {{ formatRate(settings.playback.rate) }}
+          button.eq-btn(
+            type="button"
+            :class="{ active: settings.equalizer.enabled }"
+            aria-label="イコライザ"
+            @click="openSheet('eq')"
+          )
+            v-icon(size="18") mdi-tune-vertical-variant
+            span EQ
         v-btn(icon="mdi-fast-forward-10" variant="text" aria-label="10秒進む" @click="player.seekBy(10)")
       //- アラーム・タイマー（有効なものがあれば残り時間）
       .np-alarm
@@ -124,6 +136,18 @@ const player = usePlayerStore()
 const settings = useSettingsStore()
 const alarms = useAlarmStore()
 const router = useRouter()
+
+const openDetail = () => {
+  const t = track.value
+  if (!t) return
+  player.nowPlayingOpen = false
+  router.push({ path: '/track', query: { key: t.key, tab: 'lyrics' } })
+}
+
+const openSheet = (tab: 'speed' | 'eq') => {
+  player.speedTab = tab
+  player.speedOpen = true
+}
 
 const openAlarm = () => {
   player.nowPlayingOpen = false
@@ -363,6 +387,15 @@ watch(track, (t) => {
     align-items: center;
     margin: 0 -12px;
 
+    .np-header-side {
+      flex: 0 0 96px;
+      display: flex;
+
+      &.right {
+        justify-content: flex-end;
+      }
+    }
+
     .np-header-title {
       flex: 1;
       text-align: center;
@@ -471,8 +504,32 @@ watch(track, (t) => {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 24px;
+    gap: 14px;
     margin-top: 12px;
+
+    .speed-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .eq-btn {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 8px 12px;
+      border-radius: 99px;
+      background: rgba(var(--v-theme-on-surface), 0.08);
+      font-weight: 800;
+      font-size: 0.85rem;
+      opacity: 0.75;
+
+      &.active {
+        background: rgba(var(--v-theme-primary), 0.16);
+        color: rgb(var(--v-theme-primary));
+        opacity: 1;
+      }
+    }
 
     .speed-btn {
       display: flex;

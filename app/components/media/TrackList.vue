@@ -40,6 +40,7 @@
           @click.stop
         )
       v-list(density="compact")
+        v-list-item(prepend-icon="mdi-information-outline" title="曲の詳細・歌詞" @click="$router.push({ path: '/track', query: { key: t.key } })")
         v-list-item(prepend-icon="mdi-playlist-play" title="次に再生" @click="player.playNext([t]); toast('次に再生します')")
         v-list-item(prepend-icon="mdi-playlist-plus" title="キューに追加" @click="player.addToQueue([t]); toast('キューに追加しました')")
         v-list-item(

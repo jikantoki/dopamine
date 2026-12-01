@@ -86,7 +86,8 @@ v-dialog(
       template(v-if="pending.length")
         v-alert.mt-4(type="info" variant="tonal" density="compact")
           | {{ audioCount }} 曲を選択中
-          template(v-if="pending.length !== audioCount")  （音声以外 {{ pending.length - audioCount }} 件は除外）
+          template(v-if="lrcCount")  ・歌詞ファイル {{ lrcCount }} 件
+          template(v-if="pending.length - audioCount - lrcCount > 0")  （音声以外 {{ pending.length - audioCount - lrcCount }} 件は除外）
 
         v-switch.mt-2(
           v-if="fromFolder"
@@ -198,6 +199,7 @@ const folderPickSupported = computed(
 )
 
 const audioCount = computed(() => pending.value.filter(isAudioFile).length)
+const lrcCount = computed(() => pending.value.filter((f) => /\.lrc$/i.test(f.name)).length)
 
 const today = () => {
   const d = new Date()

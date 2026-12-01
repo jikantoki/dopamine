@@ -1,6 +1,6 @@
 {
   "name": "dopamine",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "description": "Dopamine - Subsonic & ローカル対応オーディオプレイヤー (Nuxt 4 + Capacitor)",
   "private": true,
   "type": "module",

@@ -47,6 +47,12 @@ interface DopaminePlayerPlugin {
   stop(): Promise<void>
   setRate(options: { rate: number; preservesPitch: boolean }): Promise<void>
   setRepeat(options: { mode: 'off' | 'all' | 'one' }): Promise<void>
+  /** イコライザ（10 バンド・dB）。アプリを閉じても保存され、Android Auto の再生にも効く */
+  setEqualizer(options: {
+    enabled: boolean
+    preamp: number
+    gains: number[]
+  }): Promise<void>
   setShuffle(options: { enabled: boolean }): Promise<void>
   /** 保存した Subsonic サーバー一覧と使用中のサーバー（Android Auto でも使う） */
   setSubsonicServers(options: {

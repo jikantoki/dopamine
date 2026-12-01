@@ -1,18 +1,33 @@
 <template lang="pug">
-//- 再生速度
-v-bottom-sheet(v-model="player.speedOpen" max-width="560")
-  v-card.sheet-card
-    .sheet-header
-      p.sheet-title 再生速度
+//- 再生速度・イコライザ
+v-bottom-sheet(v-model="player.speedOpen" max-width="560" scrollable)
+  v-card.sheet-card(style="max-height: 88vh")
+    .sheet-header.tabs-header
+      v-tabs(
+        v-model="player.speedTab"
+        color="primary"
+        density="compact"
+        style="flex: 0 0 auto"
+      )
+        v-tab(value="speed") 再生速度
+        v-tab(value="eq")
+          | イコライザ
+          span.eq-dot(v-if="settings.equalizer.enabled" aria-label="オン")
       v-spacer
       v-btn(
+        v-if="player.speedTab === 'speed'"
         variant="text"
         size="small"
         prepend-icon="mdi-restore"
+        aria-label="1.00x に戻す"
         @click="player.setRate(1)"
-      ) 1.00x に戻す
+      ) 1.00x
     v-card-text
-      SpeedControl
+      v-window(v-model="player.speedTab")
+        v-window-item(value="speed")
+          SpeedControl
+        v-window-item(value="eq")
+          EqualizerControl
 
 //- 再生キュー
 v-bottom-sheet(v-model="player.queueOpen" max-width="640" scrollable)
@@ -63,10 +78,13 @@ v-bottom-sheet(v-model="player.queueOpen" max-width="640" scrollable)
 
 <script setup lang="ts">
 import CoverArt from '@/components/media/CoverArt.vue'
+import EqualizerControl from '@/components/player/EqualizerControl.vue'
 import SpeedControl from '@/components/player/SpeedControl.vue'
 import { usePlayerStore } from '@/stores/player'
+import { useSettingsStore } from '@/stores/settings'
 
 const player = usePlayerStore()
+const settings = useSettingsStore()
 const queueBody = ref<any>(null)
 
 const clearQueue = () => {
@@ -111,6 +129,18 @@ watch(
   .count {
     font-size: 0.8rem;
     opacity: 0.6;
+  }
+}
+
+.tabs-header {
+  padding: 8px 12px 0 8px;
+
+  .eq-dot {
+    width: 7px;
+    height: 7px;
+    margin-left: 6px;
+    border-radius: 50%;
+    background: rgb(var(--v-theme-primary));
   }
 }
 

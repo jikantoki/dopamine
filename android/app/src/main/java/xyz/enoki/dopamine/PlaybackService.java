@@ -1,6 +1,7 @@
 package xyz.enoki.dopamine;
 
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -19,7 +20,10 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.source.ShuffleOrder;
 import androidx.media3.session.DefaultMediaNotificationProvider;
 import androidx.media3.session.LibraryResult;
@@ -108,7 +112,21 @@ public class PlaybackService extends MediaLibraryService {
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
         AudioAttributes attrs = new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build();
-        player = new ExoPlayer.Builder(this)
+        // イコライザ（設定はアプリ画面から EqualizerConfig 経由で変わる）
+        EqualizerConfig.load(this);
+        EqualizerAudioProcessor equalizer = new EqualizerAudioProcessor();
+        DefaultRenderersFactory renderers = new DefaultRenderersFactory(this) {
+            @NonNull
+            @Override
+            protected AudioSink buildAudioSink(@NonNull Context context, boolean enableFloatOutput, boolean enableAudioOutputPlaybackParameters) {
+                return new DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+                    .setAudioProcessors(EqualizerAudioProcessor.asArray(equalizer))
+                    .build();
+            }
+        };
+        player = new ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(attrs, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)

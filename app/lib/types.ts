@@ -52,6 +52,10 @@ export interface LocalTrackMeta {
   addedAt: number
   /** Android: 取り込み元ファイルの content:// URI（ファイルはコピーしない） */
   uri?: string
+  /** Web: 一緒に取り込んだ同じ名前の .lrc ファイルの中身 */
+  lrc?: string
+  /** Android: 同じフォルダにある同じ名前の .lrc ファイルの content:// URI */
+  lrcUri?: string
 }
 
 export const localTrackToPlayable = (t: LocalTrackMeta): PlayableTrack => ({

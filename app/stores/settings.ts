@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { defaultEqualizer, type EqualizerSettings } from '@/lib/equalizer'
 import {
   isConfigured,
   normalizeServerUrl,
@@ -58,6 +59,8 @@ export const useSettingsStore = defineStore('settings', {
       /** 音量（0〜1） */
       volume: 1,
     },
+    /** イコライザ */
+    equalizer: defaultEqualizer() as EqualizerSettings,
     /** 使用中の Subsonic サーバーの接続設定（subsonicServers のうち activeServerId のもの） */
     subsonic: { ...EMPTY_SUBSONIC } as SubsonicConfig,
     /** 保存した Subsonic サーバー */

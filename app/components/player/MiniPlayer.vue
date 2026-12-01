@@ -16,7 +16,7 @@
     type="button"
     :class="{ changed: Math.abs(settings.playback.rate - 1) > 0.001 }"
     aria-label="再生速度"
-    @click.stop="player.speedOpen = true"
+    @click.stop="player.speedTab = 'speed'; player.speedOpen = true"
   ) {{ formatRate(settings.playback.rate) }}
   v-btn(
     :icon="player.isPlaying ? 'mdi-pause' : 'mdi-play'"

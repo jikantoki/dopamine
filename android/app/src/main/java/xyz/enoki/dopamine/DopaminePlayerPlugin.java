@@ -215,6 +215,24 @@ public class DopaminePlayerPlugin extends Plugin {
         run(call, c -> c.setShuffleModeEnabled(enabled));
     }
 
+    /** イコライザ（10 バンド・dB）。再生中の音にすぐ反映され、保存もされる */
+    @PluginMethod
+    public void setEqualizer(PluginCall call) {
+        JSArray arr = call.getArray("gains", new JSArray());
+        float[] gains = new float[EqualizerConfig.BANDS];
+        for (int i = 0; i < gains.length && i < arr.length(); i++) {
+            gains[i] = (float) arr.optDouble(i, 0);
+        }
+        Double preamp = call.getDouble("preamp", 0.0);
+        EqualizerConfig.set(
+            getContext(),
+            Boolean.TRUE.equals(call.getBoolean("enabled", false)),
+            preamp == null ? 0f : preamp.floatValue(),
+            gains
+        );
+        call.resolve();
+    }
+
     /** 保存した Subsonic サーバーと使用中のサーバー（Android Auto など、アプリ画面が無いときにも使う） */
     @PluginMethod
     public void setSubsonicServers(PluginCall call) {

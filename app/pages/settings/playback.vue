@@ -7,6 +7,10 @@
       .panel
         SpeedControl
 
+      p.section-title イコライザ
+      .panel
+        EqualizerControl
+
       p.section-title その他
       .panel
         v-switch(
@@ -22,6 +26,7 @@
 
 <script setup lang="ts">
 import PageHeader from '@/components/common/PageHeader.vue'
+import EqualizerControl from '@/components/player/EqualizerControl.vue'
 import SpeedControl from '@/components/player/SpeedControl.vue'
 import { useSettingsStore } from '@/stores/settings'
 

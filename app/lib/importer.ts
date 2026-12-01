@@ -4,6 +4,7 @@
  * - カバー画像は縮小して保存（メモリ節約）
  */
 import { parseBlob } from 'music-metadata'
+import { decodeText } from './lyrics'
 import { putTrack } from './localDb'
 import type { LocalTrackMeta } from './types'
 
@@ -28,7 +29,17 @@ export const AUDIO_EXTENSIONS = [
 export const AUDIO_ACCEPT = [
   'audio/*',
   ...AUDIO_EXTENSIONS.map((e) => `.${e}`),
+  // 同じ名前の歌詞ファイルも一緒に選べるように
+  '.lrc',
 ].join(',')
+
+const isLrcFile = (file: File) => /\.lrc$/i.test(file.name)
+
+/** 拡張子を除いた相対パス（小文字）。同じ名前の .lrc を探すのに使う */
+const baseKey = (file: File) => {
+  const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
+  return rel.replace(/\.[^./]+$/, '').toLowerCase()
+}
 
 export const DEFAULT_FOLDER = '未分類'
 
@@ -146,6 +157,7 @@ export const importFiles = async (
   }
   const imported: LocalTrackMeta[] = []
   const folderName = fallbackFolder.trim() || DEFAULT_FOLDER
+  const lrcFiles = new Map(files.filter(isLrcFile).map((f) => [baseKey(f), f]))
 
   for (const file of audioFiles) {
     progress.current = file.name
@@ -172,6 +184,14 @@ export const importFiles = async (
         hasCover: !!tags.cover,
         addedAt: Date.now(),
       }
+      const lrc = lrcFiles.get(baseKey(file))
+      if (lrc) {
+        try {
+          meta.lrc = decodeText(await lrc.arrayBuffer())
+        } catch (e) {
+          console.warn('[import] 歌詞ファイルを読めませんでした:', lrc.name, e)
+        }
+      }
       await putTrack(meta, file, tags.cover)
       imported.push(meta)
     } catch (e) {
@@ -184,7 +204,7 @@ export const importFiles = async (
 
   return {
     imported,
-    skipped: files.length - audioFiles.length,
+    skipped: files.length - audioFiles.length - lrcFiles.size,
     errors: progress.errors,
   }
 }

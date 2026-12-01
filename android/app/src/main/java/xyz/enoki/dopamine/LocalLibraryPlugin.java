@@ -23,8 +23,10 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -130,6 +132,8 @@ public class LocalLibraryPlugin extends Plugin {
         final String mime;
         final long size;
         final String folder;
+        /** 同じフォルダにある同じ名前の .lrc（歌詞） */
+        Uri lrc;
 
         Entry(Uri uri, String name, String mime, long size, String folder) {
             this.uri = uri;
@@ -211,12 +215,21 @@ public class LocalLibraryPlugin extends Plugin {
             List<Entry> entries = new ArrayList<>();
             int[] skipped = { 0 };
             notifyProgress(0, 0, "フォルダを読み込んでいます…");
-            walk(resolver, tree, rootId, rootName, entries, skipped);
+            Map<String, Uri> lrcs = new HashMap<>();
+            walk(resolver, tree, rootId, rootName, entries, lrcs, skipped);
+            for (Entry e : entries) e.lrc = lrcs.get(lrcKey(e.folder, e.name));
             importEntries(call, entries, skipped[0]);
         });
     }
 
-    private void walk(ContentResolver resolver, Uri tree, String docId, String path, List<Entry> out, int[] skipped) {
+    /** 「フォルダ/拡張子を除いたファイル名」（小文字）。音声ファイルと .lrc を対応づける */
+    private static String lrcKey(String folder, String name) {
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        return (folder + "/" + base).toLowerCase(Locale.ROOT);
+    }
+
+    private void walk(ContentResolver resolver, Uri tree, String docId, String path, List<Entry> out, Map<String, Uri> lrcs, int[] skipped) {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
         String[] projection = {
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -236,6 +249,8 @@ public class LocalLibraryPlugin extends Plugin {
                     dirs.add(new String[] { id, name });
                 } else if (isAudio(name, mime)) {
                     out.add(new Entry(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, mime, size, path));
+                } else if (name != null && name.toLowerCase(Locale.ROOT).endsWith(".lrc")) {
+                    lrcs.put(lrcKey(path, name), DocumentsContract.buildDocumentUriUsingTree(tree, id));
                 } else {
                     skipped[0]++;
                 }
@@ -243,7 +258,7 @@ public class LocalLibraryPlugin extends Plugin {
         } catch (Exception e) {
             Log.w(TAG, "フォルダを読めませんでした: " + path, e);
         }
-        for (String[] d : dirs) walk(resolver, tree, d[0], path + "/" + d[1], out, skipped);
+        for (String[] d : dirs) walk(resolver, tree, d[0], path + "/" + d[1], out, lrcs, skipped);
     }
 
     private static boolean isAudio(String name, String mime) {
@@ -316,6 +331,7 @@ public class LocalLibraryPlugin extends Plugin {
         m.put("mime", e.mime != null ? e.mime : "audio/mpeg");
         m.put("size", e.size);
         m.put("addedAt", System.currentTimeMillis());
+        if (e.lrc != null) m.put("lrcUri", e.lrc.toString());
 
         String title = null, artist = null, album = null, albumArtist = null, genre = null;
         byte[] picture = null;

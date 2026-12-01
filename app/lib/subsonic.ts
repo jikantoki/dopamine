@@ -37,6 +37,34 @@ export interface SubsonicSong {
   artistId?: string
 }
 
+/** getSong で返る、詳細情報つきの曲（OpenSubsonic の追加項目を含む） */
+export interface SubsonicSongDetail extends SubsonicSong {
+  samplingRate?: number
+  bitDepth?: number
+  channelCount?: number
+  bpm?: number
+  comment?: string
+  playCount?: number
+  created?: string
+  played?: string
+  displayComposer?: string
+  displayAlbumArtist?: string
+  albumArtists?: { id: string; name: string }[]
+  replayGain?: { trackGain?: number; albumGain?: number; trackPeak?: number; albumPeak?: number }
+  genres?: { name: string }[]
+}
+
+/** OpenSubsonic の構造化された歌詞（getLyricsBySongId） */
+export interface SubsonicStructuredLyrics {
+  lang?: string
+  synced: boolean
+  /** ミリ秒。正の値なら早めに表示する */
+  offset?: number
+  displayArtist?: string
+  displayTitle?: string
+  line?: { start?: number; value: string }[]
+}
+
 export interface SubsonicAlbum {
   id: string
   name: string
@@ -270,6 +298,24 @@ export const subsonicApi = {
     const body = await request(cfg, 'getArtist', { id })
     const artist = body.artist ?? {}
     return { ...artist, album: asArray(artist.album) } as SubsonicArtist
+  },
+
+  async getSong(cfg: SubsonicConfig, id: string) {
+    const body = await request(cfg, 'getSong', { id })
+    return (body.song ?? null) as SubsonicSongDetail | null
+  },
+
+  /** OpenSubsonic の歌詞（同期歌詞にも対応）。対応していないサーバーではエラーになる */
+  async getLyricsBySongId(cfg: SubsonicConfig, id: string) {
+    const body = await request(cfg, 'getLyricsBySongId', { id })
+    return asArray<SubsonicStructuredLyrics>(body.lyricsList?.structuredLyrics)
+  },
+
+  /** 昔からある歌詞 API（アーティスト名と曲名で探す） */
+  async getLyrics(cfg: SubsonicConfig, artist: string, title: string) {
+    const body = await request(cfg, 'getLyrics', { artist, title })
+    const l = body.lyrics ?? {}
+    return typeof l.value === 'string' ? (l.value as string) : ''
   },
 
   async getAlbum(cfg: SubsonicConfig, id: string) {

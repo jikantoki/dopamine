@@ -4,9 +4,11 @@ import { getTrackFile } from '@/lib/localDb'
 import { mediaControls, type MediaAction } from '@/lib/mediaControls'
 import { NativePlayer, useNativeEngine } from '@/lib/native'
 import { subsonicApi } from '@/lib/subsonic'
+import { webEqualizer } from '@/lib/webEqualizer'
 import type { PlayableTrack } from '@/lib/types'
 import { useLibraryStore } from './library'
 import { useSettingsStore } from './settings'
+import { useUiStore } from './ui'
 
 export const RATE_MIN = 0.5
 export const RATE_MAX = 4
@@ -31,6 +33,8 @@ let lastMediaUpdate = 0
 let lastPositionSave = 0
 let scrobbled = false
 let mediaInitialized = false
+/** Web: イコライザ（CORS）で読み込みに失敗したら、イコライザなしで 1 回だけ読み直す */
+let corsFallbackToken = -1
 
 // ---- Android ネイティブ再生エンジン ----
 const native = () => useNativeEngine()
@@ -77,6 +81,10 @@ export const usePlayerStore = defineStore('player', {
     nowPlayingOpen: false,
     queueOpen: false,
     speedOpen: false,
+    /** 再生速度シートで開いているタブ */
+    speedTab: 'speed' as 'speed' | 'eq',
+    /** Web: CORS 非対応でイコライザを使えなかった Subsonic サーバー */
+    eqBlockedServers: [] as string[],
   }),
 
   getters: {
@@ -290,28 +298,34 @@ export const usePlayerStore = defineStore('player', {
     ensureAudio(): HTMLAudioElement {
       if (audio) return audio
       const settings = useSettingsStore()
-      audio = new Audio()
+      const el = new Audio()
+      audio = el
       audio.preload = 'auto'
       audio.volume = settings.playback.volume
       ;(audio as any).preservesPitch = settings.playback.preservesPitch
 
-      audio.addEventListener('play', () => {
+      el.addEventListener('play', () => {
+        if (audio !== el) return
         this.isPlaying = true
         this.pushMediaState(true)
       })
-      audio.addEventListener('playing', () => {
+      el.addEventListener('playing', () => {
+        if (audio !== el) return
         this.buffering = false
         consecutiveErrors = 0
       })
-      audio.addEventListener('pause', () => {
+      el.addEventListener('pause', () => {
+        if (audio !== el) return
         this.isPlaying = false
         this.savedPosition = audio?.currentTime ?? 0
         this.pushMediaState(true)
       })
-      audio.addEventListener('waiting', () => {
+      el.addEventListener('waiting', () => {
+        if (audio !== el) return
         this.buffering = true
       })
-      audio.addEventListener('loadedmetadata', () => {
+      el.addEventListener('loadedmetadata', () => {
+        if (audio !== el) return
         const d = audio?.duration ?? 0
         this.duration = Number.isFinite(d) ? d : this.current?.duration ?? 0
         if (this.current?.source === 'local' && Number.isFinite(d)) {
@@ -320,11 +334,13 @@ export const usePlayerStore = defineStore('player', {
         this.applyRate()
         this.pushMediaState(true)
       })
-      audio.addEventListener('durationchange', () => {
+      el.addEventListener('durationchange', () => {
+        if (audio !== el) return
         const d = audio?.duration ?? 0
         if (Number.isFinite(d) && d > 0) this.duration = d
       })
-      audio.addEventListener('timeupdate', () => {
+      el.addEventListener('timeupdate', () => {
+        if (audio !== el) return
         if (!audio) return
         this.currentTime = audio.currentTime
         const now = Date.now()
@@ -335,15 +351,34 @@ export const usePlayerStore = defineStore('player', {
         if (now - lastMediaUpdate > 5000) this.pushMediaState()
         this.maybeScrobble()
       })
-      audio.addEventListener('ratechange', () => {
+      el.addEventListener('ratechange', () => {
+        if (audio !== el) return
         this.pushMediaState(true)
       })
-      audio.addEventListener('ended', () => {
+      el.addEventListener('ended', () => {
+        if (audio !== el) return
         this.maybeScrobble(true)
         this.onEnded()
       })
-      audio.addEventListener('error', () => {
-        if (!audio?.src) return
+      el.addEventListener('error', () => {
+        if (audio !== el) return
+        if (!el.src) return
+        // イコライザ用に CORS ありで読み込んで失敗した Subsonic の曲は、イコライザなしで読み直す
+        const t = this.current
+        if (
+          webEqualizer.isAttached(el) &&
+          t?.source === 'subsonic' &&
+          corsFallbackToken !== loadToken
+        ) {
+          corsFallbackToken = loadToken
+          console.warn('[eq] CORS で読み込めないため、イコライザなしで再生します')
+          if (!this.eqBlockedServers.includes(t.serverId ?? '')) {
+            this.eqBlockedServers.push(t.serverId ?? '')
+          }
+          useUiStore().notify('このサーバーは Web 版のイコライザに対応していないため、イコライザなしで再生します')
+          this.loadCurrent(true, this.currentTime, true)
+          return
+        }
         this.onError()
       })
 
@@ -574,7 +609,10 @@ export const usePlayerStore = defineStore('player', {
       return subsonicApi.streamUrl(settings.serverConfig(track.serverId), track.id)
     },
 
-    async loadCurrent(autoplay: boolean, startAt = 0) {
+    /**
+     * @param reload 同じ曲を読み直すだけ（イコライザの切り替えなど）。速度リセットや再生通知をしない
+     */
+    async loadCurrent(autoplay: boolean, startAt = 0, reload = false) {
       if (native()) {
         const t = this.current
         if (t) this.updateCover(t)
@@ -583,7 +621,7 @@ export const usePlayerStore = defineStore('player', {
         return
       }
       const track = this.current
-      const el = this.ensureAudio()
+      let el = this.ensureAudio()
       const token = ++loadToken
       if (!track) {
         el.pause()
@@ -591,9 +629,10 @@ export const usePlayerStore = defineStore('player', {
         return
       }
       const settings = useSettingsStore()
-      if (settings.playback.resetRateOnTrackChange) {
+      if (settings.playback.resetRateOnTrackChange && !reload) {
         settings.playback.rate = 1
       }
+      el = this.prepareWebEq(el, track)
       this.error = ''
       this.currentTime = startAt
       this.duration = track.duration ?? 0
@@ -613,12 +652,13 @@ export const usePlayerStore = defineStore('player', {
           el.addEventListener('loadedmetadata', seekOnce)
         }
         if (autoplay) {
+          webEqualizer.resume()
           await el.play()
         } else {
           el.load()
           this.buffering = false
         }
-        if (track.source === 'subsonic') {
+        if (track.source === 'subsonic' && !reload) {
           subsonicApi.scrobble(settings.serverConfig(track.serverId), track.id, false)
         }
       } catch (e: any) {
@@ -633,6 +673,80 @@ export const usePlayerStore = defineStore('player', {
         console.error('[player] 再生エラー', e)
         this.onError(e?.message)
       }
+    },
+
+    // ================= イコライザ =================
+    /** Web: この曲をイコライザに通せるか */
+    webEqWanted(track: PlayableTrack | null) {
+      const settings = useSettingsStore()
+      if (!settings.equalizer.enabled || !webEqualizer.supported()) return false
+      if (track?.source === 'subsonic' && this.eqBlockedServers.includes(track.serverId ?? '')) {
+        return false
+      }
+      return true
+    },
+
+    /**
+     * Web: 曲を読み込む前に、イコライザへのつなぎ方を決める
+     * - 使うのにつながっていない → つなぐ（以降は CORS ありで読み込む）
+     * - 使えない曲なのにつながっている → <audio> を作り直す（つないだ要素は外せないため）
+     */
+    prepareWebEq(el: HTMLAudioElement, track: PlayableTrack): HTMLAudioElement {
+      const want = this.webEqWanted(track)
+      const attached = webEqualizer.isAttached(el)
+      if (want && !attached) {
+        el.crossOrigin = 'anonymous'
+        if (webEqualizer.attach(el)) webEqualizer.apply(useSettingsStore().equalizer)
+        return el
+      }
+      if (!want && attached && track.source === 'subsonic') {
+        return this.recreateAudio()
+      }
+      return el
+    },
+
+    /** Web: <audio> を作り直す（イコライザから外す） */
+    recreateAudio(): HTMLAudioElement {
+      const old = audio
+      audio = null
+      if (old) {
+        old.pause()
+        old.removeAttribute('src')
+        old.load()
+      }
+      webEqualizer.close()
+      return this.ensureAudio()
+    },
+
+    /** イコライザの設定を再生エンジンへ反映する */
+    applyEqualizer() {
+      const eq = useSettingsStore().equalizer
+      if (native()) {
+        NativePlayer.setEqualizer({
+          enabled: eq.enabled,
+          preamp: eq.preamp,
+          gains: [...eq.gains],
+        }).catch(() => {})
+        return
+      }
+      const el = audio
+      if (!el) return
+      if (webEqualizer.isAttached(el)) {
+        webEqualizer.apply(eq)
+        webEqualizer.resume()
+        return
+      }
+      const track = this.current
+      if (!this.webEqWanted(track)) return
+      // 再生中の曲を後からつなぐ。Subsonic の曲は CORS ありで読み直す
+      const reload = !!el.src && track?.source === 'subsonic'
+      const wasPlaying = !el.paused
+      const pos = el.currentTime
+      el.crossOrigin = 'anonymous'
+      if (!webEqualizer.attach(el)) return
+      webEqualizer.apply(eq)
+      webEqualizer.resume()
+      if (reload) this.loadCurrent(wasPlaying, pos, true)
     },
 
     async updateCover(track: PlayableTrack) {
@@ -660,6 +774,7 @@ export const usePlayerStore = defineStore('player', {
         return
       }
       const el = this.ensureAudio()
+      webEqualizer.resume()
       if (!el.src) {
         await this.loadCurrent(true, this.savedPosition)
         return
