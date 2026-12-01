@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 通知バー用のモノクロアイコン（D + 再生マーク） -->
+<!-- 通知バー用のモノクロアイコン（アプリアイコンと同じ「D」＋再生マーク） -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -8,8 +8,8 @@
     <path
         android:fillColor="#FFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M5,3h6.5a9,9 0,0 1,0 18H5Z M7.5,5.5v13h4a6.5,6.5 0,0 0,0 -13Z" />
+        android:pathData="M4,3h8a9,9 0,0 1,0 18H4Z M6.6,5.6v12.8h5.4a6.4,6.4 0,0 0,0 -12.8Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M9.5,8.6v6.8l5.4,-3.4z" />
+        android:pathData="M9.6,8.7v6.6l5.2,-3.3z" />
 </vector>

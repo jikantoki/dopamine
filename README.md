@@ -180,7 +180,7 @@ yarn cap:open:android  # Android Studio で開く
 
 ```bash
 npx capacitor-assets generate --android \
-  --iconBackgroundColor '#e0267a' --iconBackgroundColorDark '#e0267a' \
+  --iconBackgroundColor '#0d0b12' --iconBackgroundColorDark '#0d0b12' \
   --splashBackgroundColor '#f7f5fa' --splashBackgroundColorDark '#0d0b12'
 ```
 

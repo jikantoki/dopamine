@@ -37,10 +37,7 @@
         </activity>
 
         <!-- 再生エンジン（バックグラウンド再生・通知・ロック画面・Bluetooth・Android Auto） -->
-        <service
-            android:name=".PlaybackService"
-            android:exported="true"
-            android:foregroundServiceType="mediaPlayback">
+        <service android:name=".PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
@@ -48,12 +45,8 @@
         </service>
 
         <!-- アラーム・タイマー -->
-        <receiver
-            android:name=".AlarmReceiver"
-            android:exported="false" />
-        <receiver
-            android:name=".BootReceiver"
-            android:exported="true">
+        <receiver android:name=".AlarmReceiver" android:exported="false" />
+        <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -71,9 +64,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_player_2x2_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_player_2x2_info" />
         </receiver>
         <receiver
             android:name=".PlayerWidget4x1Provider"
@@ -82,18 +73,15 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_player_4x1_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_player_4x1_info" />
         </receiver>
 
         <!-- Android Auto 対応（メディアアプリ） -->
-        <meta-data
-            android:name="com.google.android.gms.car.application"
-            android:resource="@xml/automotive_app_desc" />
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <meta-data
             android:name="com.google.android.gms.car.notification.SmallIcon"
-            android:resource="@drawable/ic_stat_dopamine" />
+            android:resource="@drawable/ic_stat_dopamine"
+        />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -103,5 +91,4 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
     </application>
-
 </manifest>

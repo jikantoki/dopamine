@@ -43,7 +43,7 @@ useHead({ title: 'Dopamine について | Dopamine' })
 const settings = useSettingsStore()
 const ui = useUiStore()
 const router = useRouter()
-const version = '1.5.0'
+const version = '1.5.2'
 
 const platformLabel = computed(() => {
   const p = Capacitor.getPlatform()

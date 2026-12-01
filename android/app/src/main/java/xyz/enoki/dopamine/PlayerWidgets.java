@@ -56,7 +56,8 @@ final class PlayerWidgets {
             cachedArtModified = -1;
             return;
         }
-        Bitmap scaled = scale(art, 320);
+        // 縦横比が違うジャケットも正方形に切り抜く（1x4 で縦幅いっぱいの正方形にするため）
+        Bitmap scaled = scale(squareCrop(art), 320);
         try (FileOutputStream out = new FileOutputStream(file)) {
             scaled.compress(Bitmap.CompressFormat.PNG, 100, out);
             cachedArt = scaled;
@@ -64,6 +65,14 @@ final class PlayerWidgets {
         } catch (Exception e) {
             Log.w(TAG, "カバー画像を保存できませんでした", e);
         }
+    }
+
+    static Bitmap squareCrop(Bitmap src) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        if (w == h) return src;
+        int s = Math.min(w, h);
+        return Bitmap.createBitmap(src, (w - s) / 2, (h - s) / 2, s, s);
     }
 
     static Bitmap scale(Bitmap src, int max) {
@@ -110,9 +119,13 @@ final class PlayerWidgets {
         v.setContentDescription(R.id.widget_play, context.getString(playing ? R.string.widget_pause : R.string.widget_play));
 
         Bitmap art = loadArt(context);
+        boolean wide = layout == R.layout.widget_player_4x1;
         if (art != null) {
             v.setImageViewBitmap(R.id.widget_cover, art);
-            v.setViewVisibility(R.id.widget_placeholder, View.GONE);
+            if (!wide) v.setViewVisibility(R.id.widget_placeholder, View.GONE);
+        } else if (wide) {
+            // 1x4 は縦幅いっぱいの正方形にするため、大きさを持った画像を使う
+            v.setImageViewResource(R.id.widget_cover, R.drawable.widget_cover_placeholder);
         } else {
             v.setImageViewResource(R.id.widget_cover, R.drawable.widget_cover_bg);
             v.setViewVisibility(R.id.widget_placeholder, View.VISIBLE);
